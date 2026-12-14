@@ -1,7 +1,7 @@
 # SignAdapt — Tasks Remaining
 
-**Last Updated:** 2026-11-09  
-**Current Phase:** Stage 2 Frontend Integration Complete; Awaiting Stage 3
+**Last Updated:** 2026-12-14  
+**Current Phase:** Phase 3 FastAPI & Frontend Integration Complete; Awaiting Phase 4 (ML & Data)
 
 ---
 
@@ -22,29 +22,31 @@
 
 ---
 
-## BACKEND — Stage 3 (Next Phase)
+## BACKEND & INTEGRATION — Phase 3 (Completed)
 
-- [ ] B-01 — Setup virtual environment & install requirements from `backend/requirements.txt`
-- [ ] B-02 — Implement FastAPI application entry point in `backend/app/main.py` with CORS configuration for frontend (`http://localhost:3000`)
-- [ ] B-03 — Implement health check route (`/health`)
-- [ ] B-04 — Implement text processing route (`/api/v1/text`)
-- [ ] B-05 — Implement voice input / transcription route (`/api/v1/voice`)
-- [ ] B-06 — Implement sign recognition route (`/api/v1/sign`)
-- [ ] B-07 — Implement speech generation route (`/api/v1/speech`)
-- [ ] B-08 — Connect frontend service layer (`src/services/api.js`, `signService.js`, `textService.js`, `voiceService.js`) to backend endpoints
+- [x] B-01 — Setup project-local virtual environment (`backend/.venv`) & install `backend/requirements.txt`
+- [x] B-02 — Implement FastAPI application entry point in `backend/app/main.py` with CORS configuration for port 3000 (`http://localhost:3000`, `http://127.0.0.1:3000`)
+- [x] B-03 — Implement health check route (`GET /health`) and model readiness route (`GET /api/v1/models/status`)
+- [x] B-04 — Implement bounded English text processing route (`POST /api/v1/text`) preserving punctuation, negation, names, and numbers
+- [x] B-05 — Register voice input / transcription route (`POST /api/v1/voice`) with truthful `503` unavailable response
+- [x] B-06 — Register sign recognition route (`POST /api/v1/sign`) with truthful `503` unavailable response
+- [x] B-07 — Register speech generation route (`POST /api/v1/speech`) with truthful `503` unavailable response
+- [x] B-08 — Implement server-side Auth0 RS256 JWT verification (`GET /api/v1/auth/me` + optional verified user on guest-safe routes)
+- [x] B-09 — Connect frontend service layer (`src/services/api.js`, `signService.js`, `textService.js`, `voiceService.js`) and `TranslationHubPage.jsx` to backend endpoints
 
 ---
 
-## ML & DATA — Stage 4
+## ML & DATA — Phase 4 (Next Phase)
 
 - [ ] M-01 — Dataset selection and preparation for Indian Sign Language (ISL)
 - [ ] M-02 — Establish feature extraction pipeline (MediaPipe landmarks / temporal sequences)
 - [ ] M-03 — Train / configure baseline recognition model
 - [ ] M-04 — Implement model evaluation metrics (Accuracy, F1, latency, confusion matrix)
-- [ ] M-05 — Model artifact storage and inference integration with backend
+- [ ] M-05 — Model artifact storage and inference integration with `/api/v1/sign`
+- [ ] M-06 — Live ASR / server TTS / ISL avatar provider integration (when selected)
 
 ---
 
 ## Notes
 - `stitch-designs/` remains preserved as the immutable reference design suite.
-- Frontend is verified and can be launched locally with `npm run dev` inside `SIgnAdapt/frontend`.
+- Live Auth0 end-to-end login + backend token verification requires real tenant values in `backend/.env` and `frontend/.env` (not committed to Git).

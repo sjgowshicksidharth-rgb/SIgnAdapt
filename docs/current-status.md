@@ -1,44 +1,39 @@
 # SignAdapt — Current Implementation Status
 
-**Last Updated:** 2026-11-09  
-**Phase:** Stage 2 & 2.5 — Frontend Integration & Auth0 Authentication Verified
+**Last Updated:** 2026-12-14  
+**Phase:** Phase 3 — FastAPI Backend and Frontend Integration Verified
 
 ---
 
 ## Current State
 
-### Frontend (`SIgnAdapt/frontend`)
-- **Status:** **Fully integrated and built with Vite; Auth0 authentication verified**
-- **Framework:** React 18, Vite 5, Tailwind CSS 3, React Router 6
-- **Auth0 SDK:** `@auth0/auth0-react` (^2.30.0) configured with PKCE Authorization Code Flow
-- **Authentication State:**
-  - Tenant connectivity and OIDC discovery endpoints verified (HTTP 200)
-  - Universal Login and Sign Up authorization URLs verified with PKCE code challenges
-  - Universal Logout URL generation verified (`/v2/logout` with returnTo target)
-  - Protected route guard (`<ProtectedRoute>`) verified across all authenticated AppShell routes
-  - Guest evaluation session preserved
-  - Error banner and loading states implemented
-- **Build Status:** `npm run build` executed successfully with optimized vendor and auth0 code-splitting
-- **Design Authenticity:** Exact visual and behavioral conversion of all 6 Stitch HTML designs in `stitch-designs/`
-- **Preservation:** The `stitch-designs/` directory remains completely intact and unmodified as the approved design reference.
-
-#### Integrated Screens & Routes:
-1. **Welcome & Login** (`/`, `/login`) — [`WelcomePage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/WelcomePage.jsx)
-2. **Dashboard** (`/dashboard`) — [`DashboardPage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/DashboardPage.jsx)
-3. **Translation Hub** (`/translation`) — [`TranslationHubPage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/TranslationHubPage.jsx)
-4. **Sign Learning** (`/learn`) — [`SignLearningPage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/SignLearningPage.jsx)
-5. **Practice Mode** (`/practice`) — [`PracticeModePage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/PracticeModePage.jsx)
-6. **Profile & Settings** (`/profile`, `/settings`) — [`ProfileSettingsPage.jsx`](file:///c:/Users/HP/Desktop/SignAdapt/SIgnAdapt/frontend/src/pages/ProfileSettingsPage.jsx)
-
 ### Backend (`SIgnAdapt/backend`)
-- `requirements.txt` defined with FastAPI, Uvicorn, pydantic-settings, PyJWT, etc.
-- Endpoint stubs in place, awaiting Stage 3 implementation.
-- Note: Backend authentication not claimed yet; prepared frontend `fetchWithAuth()` in `src/services/api.js` for future FastAPI integration.
+- **Status:** **Implemented and verified locally on `127.0.0.1:8000`**
+- **Environment:** Project-local Python `3.15.0` virtual environment (`backend/.venv`) with FastAPI `0.168.0`, Uvicorn `0.56.0`, Pydantic Settings `2.16.4`, PyJWT `2.15.1` (`cryptography 51.0.1`), HTTPX `0.29.0`, and Pytest `8.4.2`.
+- **CORS:** Configured for `http://localhost:3000` and `http://127.0.0.1:3000`.
+- **Implemented Endpoints:**
+  - `GET /health` — Service health check.
+  - `GET /api/v1/models/status` — Separate truthful readiness for `text_processing` (`ready`), `reference_catalog` (`unavailable`), `recognition` (`unavailable`), `translation` (`unavailable`), `asr` (`unavailable`), `tts` (`client_only`), and `avatar` (`unavailable`).
+  - `POST /api/v1/text` — Bounded English text validation & normalization preserving punctuation, negation, names, and numbers (verified with `"I do not need 2 tickets?"`), with structured `422` errors for blank/oversized input.
+  - `POST /api/v1/sign`, `POST /api/v1/voice`, `POST /api/v1/speech` — Registered and returning structured `503` unavailable responses until their respective ML/speech providers are integrated.
+  - `GET /api/v1/auth/me` — Protected endpoint enforcing server-side Auth0 RS256 JWT verification (`iss`, `aud`, `exp`, `alg`, JWKS). Remains closed (`503`) when Auth0 is unconfigured and never accepts `sessionStorage` or custom guest headers.
+- **Verification:** `pytest -v` passed **10/10** tests (using mocked RSA keys/JWKS for Auth0 token tests), and a live Uvicorn probe on `127.0.0.1:8000` verified `/health`, `/api/v1/models/status`, `/api/v1/text`, `/api/v1/sign`, and `/api/v1/auth/me`.
+
+### Frontend (`SIgnAdapt/frontend`)
+- **Status:** **Wired to FastAPI backend; production build and API client tests passing**
+- **API & Services (`src/services/`):**
+  - `api.js` — Sends Auth0 tokens only to the trusted `API_BASE_URL` origin, preserves `FormData` multipart boundaries, handles request timeouts, `AbortSignal` cancellation, and structured backend/network errors.
+  - `textService.js`, `signService.js`, `voiceService.js` — Connected to `/health`, `/api/v1/models/status`, `/api/v1/text`, `/api/v1/sign`, `/api/v1/voice`, and `/api/v1/speech`.
+- **Translation Hub (`src/pages/TranslationHubPage.jsx`):**
+  - Displays live backend status (`Text API Ready • ML Models Pending` or `Backend Offline (127.0.0.1:8000)`).
+  - Wires English text processing to `POST /api/v1/text`, preserves browser `window.speechSynthesis`, cancels in-flight requests on mode switch, and replaces canned outputs, fake timers, and unverified dialect/offline claims with truthful unavailable states and explicit sample labels.
+- **Verification:** `node --test tests/api.test.mjs` passed **3/3** tests, and `npm run build` succeeded cleanly.
+- **Preservation:** `stitch-designs/`, React 18/Vite/Tailwind UI, routes, Auth0 SPA flow, and guest evaluation flow remain intact.
 
 ### ML / Data (`SIgnAdapt/ml`, `SIgnAdapt/data`)
-- Directory skeletons created, awaiting Stage 4.
+- Directory skeletons preserved, awaiting Phase 4 (dataset selection, landmark extraction, training, and evaluation).
 
 ---
 
 ## Next Steps
-Proceed to Stage 3: FastAPI Backend implementation and connecting the frontend service layer (`src/services/api.js`).
+Proceed to Phase 4: ISL dataset selection/preparation, feature extraction, baseline recognition model training/evaluation, and connecting real inference to `/api/v1/sign`.

@@ -1,21 +1,50 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth0 } from '@auth0/auth0-react';
 import SampleDataBadge from '../components/ui/SampleDataBadge';
+import { getModelsStatus, processText } from '../services/textService';
+import { recognizeSign } from '../services/signService';
+import { transcribeVoice } from '../services/voiceService';
 
 export default function TranslationHubPage() {
   const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') || 'sign-to-text';
+  const initialMode = searchParams.get('mode') || 'text-to-speech';
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0();
 
   const [mode, setMode] = useState(initialMode); // 'sign-to-text' | 'speech-to-text' | 'text-to-speech' | 'text-to-sign'
   const [outputTab, setOutputTab] = useState('text'); // 'text' | 'speech'
-  const [isRecording, setIsRecording] = useState(false);
   const [inputText, setInputText] = useState('');
-  const [transcription, setTranscription] = useState('Hello, how are you?');
-  const [isPlayingSign, setIsPlayingSign] = useState(false);
+  const [outputText, setOutputText] = useState('');
+  const [outputMeta, setOutputMeta] = useState(null);
+  const [warnings, setWarnings] = useState([]);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [speechSpeaking, setSpeechSpeaking] = useState(false);
 
-  const fileInputRef = useRef(null);
+  const [statusState, setStatusState] = useState({
+    loading: true,
+    online: false,
+    models: null,
+    error: '',
+  });
 
+  const fileInputRef = useRef(null);
+  const audioInputRef = useRef(null);
+  const activeControllerRef = useRef(null);
+  const requestSeqRef = useRef(0);
+
+  const tokenGetter = isAuthenticated ? getAccessTokenSilently : null;
+
+  const cancelInFlightRequest = useCallback(() => {
+    requestSeqRef.current += 1;
+    if (activeControllerRef.current) {
+      activeControllerRef.current.abort();
+      activeControllerRef.current = null;
+    }
+    setIsSubmitting(false);
+  }, []);
+
+  // Sync URL query param mode
   useEffect(() => {
     const qMode = searchParams.get('mode');
     if (qMode) {
@@ -23,62 +52,221 @@ export default function TranslationHubPage() {
     }
   }, [searchParams]);
 
-  // Audio speech synthesis (PRD FR-06)
-  const handleSpeak = () => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const textToSpeak = mode.startsWith('text') && inputText.trim() ? inputText : transcription;
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      utterance.lang = 'en-IN';
-      utterance.onstart = () => setSpeechSpeaking(true);
-      utterance.onend = () => setSpeechSpeaking(false);
-      utterance.onerror = () => setSpeechSpeaking(false);
-      window.speechSynthesis.speak(utterance);
+  // Cancel any active modality request when switching modes or unmounting
+  useEffect(() => {
+    cancelInFlightRequest();
+    setErrorMessage('');
+    setWarnings([]);
+    return () => {
+      cancelInFlightRequest();
+    };
+  }, [mode, cancelInFlightRequest]);
+
+  // Fetch truthful backend service & model readiness on mount
+  const loadBackendStatus = useCallback(async () => {
+    const controller = new AbortController();
+    setStatusState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const models = await getModelsStatus({ signal: controller.signal, timeoutMs: 5000 });
+      setStatusState({
+        loading: false,
+        online: true,
+        models,
+        error: '',
+      });
+    } catch (err) {
+      if (err.isCancelled) return;
+      setStatusState({
+        loading: false,
+        online: false,
+        models: null,
+        error: err.message || 'Backend offline',
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBackendStatus();
+  }, [loadBackendStatus]);
+
+  // Browser speechSynthesis (PRD FR-06)
+  const speakText = useCallback((textValue) => {
+    const textToSpeak = (textValue || '').trim();
+    if (!textToSpeak) {
+      setErrorMessage('Enter or process text before using speech synthesis.');
+      return;
+    }
+    if (!('speechSynthesis' in window)) {
+      setErrorMessage('Browser speechSynthesis is not supported in this browser, and server TTS is unavailable.');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = 'en-IN';
+    utterance.onstart = () => setSpeechSpeaking(true);
+    utterance.onend = () => setSpeechSpeaking(false);
+    utterance.onerror = () => setSpeechSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  }, []);
+
+  const handleTextSubmit = async () => {
+    cancelInFlightRequest();
+    const seq = requestSeqRef.current;
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
+    setIsSubmitting(true);
+    setErrorMessage('');
+    setWarnings([]);
+
+    try {
+      const result = await processText(
+        {
+          text: inputText,
+          sourceLanguage: 'en',
+          requestedAction: mode === 'text-to-sign' ? 'text-to-sign' : 'text-to-speech',
+        },
+        {
+          signal: controller.signal,
+          getAccessTokenSilently: tokenGetter,
+        }
+      );
+
+      // Ignore stale response if mode changed or a newer request started
+      if (seq !== requestSeqRef.current) return;
+
+      setOutputText(result.processed_text);
+      setOutputMeta({
+        authMode: result.auth_mode,
+        requestedAction: result.requested_action,
+        requestId: result.request_id,
+      });
+      setWarnings(result.warnings || []);
+
+      if (mode === 'text-to-speech') {
+        speakText(result.processed_text);
+      }
+    } catch (err) {
+      if (seq !== requestSeqRef.current || err.isCancelled) return;
+      setErrorMessage(err.message || 'Failed to process text input.');
+    } finally {
+      if (seq === requestSeqRef.current) {
+        activeControllerRef.current = null;
+        setIsSubmitting(false);
+      }
     }
   };
 
-  const toggleRecording = () => {
-    setIsRecording(!isRecording);
-    if (!isRecording) {
-      // Simulate stopping and translating after a short capture
-      setTimeout(() => {
-        setIsRecording(false);
-        setTranscription('Namaste! Welcome to SignAdapt.');
-      }, 3000);
-    }
-  };
-
-  const handlePlaySign = () => {
-    setIsPlayingSign(true);
-    setTimeout(() => {
-      setIsPlayingSign(false);
-    }, 1500);
-  };
-
-  const handleFileUpload = (e) => {
+  const handleSignFileUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setTranscription(`Video loaded: ${file.name} (Processing...)`);
-      setTimeout(() => {
-        setTranscription('Thank you for sharing your sign recording.');
-      }, 1500);
+    if (!file) return;
+
+    cancelInFlightRequest();
+    const seq = requestSeqRef.current;
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
+    setIsSubmitting(true);
+    setErrorMessage('');
+    setWarnings([]);
+
+    try {
+      const result = await recognizeSign(file, {
+        signal: controller.signal,
+        getAccessTokenSilently: tokenGetter,
+      });
+      if (seq !== requestSeqRef.current) return;
+      setOutputText(result?.text || '');
+    } catch (err) {
+      if (seq !== requestSeqRef.current || err.isCancelled) return;
+      setErrorMessage(
+        err.message || 'Sign recognition service is currently unavailable.'
+      );
+    } finally {
+      if (seq === requestSeqRef.current) {
+        activeControllerRef.current = null;
+        setIsSubmitting(false);
+      }
+      e.target.value = '';
     }
   };
+
+  const handleVoiceFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    cancelInFlightRequest();
+    const seq = requestSeqRef.current;
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
+    setIsSubmitting(true);
+    setErrorMessage('');
+    setWarnings([]);
+
+    try {
+      const result = await transcribeVoice(file, {
+        signal: controller.signal,
+        getAccessTokenSilently: tokenGetter,
+      });
+      if (seq !== requestSeqRef.current) return;
+      setOutputText(result?.text || '');
+    } catch (err) {
+      if (seq !== requestSeqRef.current || err.isCancelled) return;
+      setErrorMessage(
+        err.message || 'Speech-to-text (ASR) service is currently unavailable.'
+      );
+    } finally {
+      if (seq === requestSeqRef.current) {
+        activeControllerRef.current = null;
+        setIsSubmitting(false);
+      }
+      e.target.value = '';
+    }
+  };
+
+  const statusPill = (() => {
+    if (statusState.loading) {
+      return {
+        dotClass: 'bg-outline',
+        label: 'Checking Backend Status...',
+      };
+    }
+    if (!statusState.online) {
+      return {
+        dotClass: 'bg-error',
+        label: 'Backend Offline (127.0.0.1:8000)',
+      };
+    }
+    return {
+      dotClass: 'bg-[#059669]',
+      label: 'Text API Ready • ML Models Pending',
+    };
+  })();
+
+  const avatarAvailable = Boolean(statusState.models?.avatar?.available);
+  const recognitionAvailable = Boolean(statusState.models?.recognition?.available);
+  const asrAvailable = Boolean(statusState.models?.asr?.available);
 
   return (
     <div className="flex flex-col w-full">
       <div className="flex flex-col gap-space-lg w-full max-w-7xl mx-auto">
-        
+
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm pt-space-xs">
           <div>
             <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Translation Hub</h1>
             <p className="font-body-md text-body-md text-on-surface-variant">Convert between Text, Speech and ISL</p>
           </div>
-          <div className="flex items-center gap-space-sm bg-surface-container-low px-space-md py-1.5 rounded-full shadow-sm self-start sm:self-auto border border-surface-variant/30">
-            <span className="inline-block w-2.5 h-2.5 rounded-full bg-primary-container animate-pulse"></span>
-            <span className="font-label-md text-label-md text-on-surface font-semibold">AI ISL Engine v2.4 Active</span>
-          </div>
+          <button
+            type="button"
+            onClick={loadBackendStatus}
+            title="Refresh backend readiness status"
+            className="flex items-center gap-space-sm bg-surface-container-low px-space-md py-1.5 rounded-full shadow-sm self-start sm:self-auto border border-surface-variant/30 hover:bg-surface-container transition"
+          >
+            <span className={`inline-block w-2.5 h-2.5 rounded-full ${statusPill.dotClass}`}></span>
+            <span className="font-label-md text-label-md text-on-surface font-semibold">{statusPill.label}</span>
+          </button>
         </div>
 
         {/* Mode Selector Navigation */}
@@ -148,54 +336,51 @@ export default function TranslationHubPage() {
 
         {/* Two-Column Workspace Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-stretch">
-          
-          {/* Left Column: Input / Record Card (6 tracks) */}
+
+          {/* Left Column: Input / Record Card */}
           <div className="lg:col-span-6 flex flex-col justify-between bg-surface-container-lowest rounded-xl p-space-xl shadow-sm min-h-[460px] relative overflow-hidden group border border-surface-container-high/40">
-            {/* Subtle Decorative Accent Radial Gradient */}
             <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-primary-fixed/30 filter blur-3xl pointer-events-none"></div>
 
-            {/* Center Interactive Area based on Mode */}
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-space-xl relative z-10 w-full">
               {mode === 'sign-to-text' && (
                 <>
-                  <div className="w-20 h-20 rounded-2xl bg-surface-container-low flex items-center justify-center text-primary-container shadow-sm mb-space-lg transition-transform duration-300 group-hover:scale-105">
+                  <div className="w-20 h-20 rounded-2xl bg-surface-container-low flex items-center justify-center text-primary-container shadow-sm mb-space-lg">
                     <span className="material-symbols-outlined text-[42px]">photo_camera</span>
                   </div>
-                  <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">Record or Upload ISL Video</h2>
+                  <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">
+                    ISL Sign Recognition {recognitionAvailable ? 'Ready' : 'Unavailable'}
+                  </h2>
                   <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mb-space-xl">
-                    Position your hands within the camera frame or select a pre-recorded sign session
+                    {statusState.models?.recognition?.message ||
+                      'ISL sign recognition model is not yet trained or loaded. Video uploads will report service availability.'}
                   </p>
 
                   <div className="flex flex-wrap items-center justify-center gap-space-md w-full">
                     <button
-                      className={`flex items-center gap-space-sm font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-md transition-all active:scale-95 ${
-                        isRecording
-                          ? 'bg-error hover:bg-error/90 text-on-error animate-pulse'
-                          : 'bg-primary-container hover:bg-primary text-on-primary'
-                      }`}
+                      className="flex items-center gap-space-sm bg-surface-container text-on-surface-variant font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg cursor-not-allowed opacity-75"
                       type="button"
-                      onClick={toggleRecording}
+                      disabled={!recognitionAvailable}
+                      title="Live camera sign recognition is not yet available"
                     >
-                      <span className="material-symbols-outlined text-[20px]">
-                        {isRecording ? 'stop_circle' : 'radio_button_checked'}
-                      </span>
-                      <span>{isRecording ? 'Stop & Translate' : 'Start Recording'}</span>
+                      <span className="material-symbols-outlined text-[20px]">videocam_off</span>
+                      <span>Camera Recognition Unavailable</span>
                     </button>
 
                     <button
-                      className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-sm transition-all active:scale-95"
+                      className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-60"
                       type="button"
+                      disabled={isSubmitting}
                       onClick={() => fileInputRef.current?.click()}
                     >
                       <span className="material-symbols-outlined text-[20px] text-primary">cloud_upload</span>
-                      <span>Upload Video</span>
+                      <span>{isSubmitting ? 'Checking...' : 'Test Video Upload'}</span>
                     </button>
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept="video/mp4,video/quicktime,video/x-msvideo"
                       className="hidden"
-                      onChange={handleFileUpload}
+                      onChange={handleSignFileUpload}
                     />
                   </div>
                 </>
@@ -203,58 +388,100 @@ export default function TranslationHubPage() {
 
               {mode === 'speech-to-text' && (
                 <>
-                  <div className="w-20 h-20 rounded-2xl bg-surface-container-low flex items-center justify-center text-[#059669] shadow-sm mb-space-lg transition-transform duration-300 group-hover:scale-105">
+                  <div className="w-20 h-20 rounded-2xl bg-surface-container-low flex items-center justify-center text-[#059669] shadow-sm mb-space-lg">
                     <span className="material-symbols-outlined text-[42px]">mic</span>
                   </div>
-                  <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">Speak or Upload Audio</h2>
+                  <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">
+                    Speech Recognition {asrAvailable ? 'Ready' : 'Unavailable'}
+                  </h2>
                   <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mb-space-xl">
-                    Provide microphone voice input to transcribe spoken English or Hindi into ISL
+                    {statusState.models?.asr?.message ||
+                      'Live speech-to-text (ASR) provider is not yet configured. Audio uploads will report service availability.'}
                   </p>
-                  <button
-                    className={`flex items-center gap-space-sm font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-md transition-all active:scale-95 ${
-                      isRecording ? 'bg-error text-white' : 'bg-primary-container text-on-primary hover:bg-primary'
-                    }`}
-                    type="button"
-                    onClick={toggleRecording}
-                  >
-                    <span className="material-symbols-outlined text-[20px]">
-                      {isRecording ? 'mic_off' : 'mic'}
-                    </span>
-                    <span>{isRecording ? 'Listening... Click to Stop' : 'Start Listening'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-space-md w-full">
+                    <button
+                      className="flex items-center gap-space-sm bg-surface-container text-on-surface-variant font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg cursor-not-allowed opacity-75"
+                      type="button"
+                      disabled={!asrAvailable}
+                      title="Live microphone ASR is not yet available"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">mic_off</span>
+                      <span>Live ASR Unavailable</span>
+                    </button>
+
+                    <button
+                      className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-60"
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => audioInputRef.current?.click()}
+                    >
+                      <span className="material-symbols-outlined text-[20px] text-primary">upload_file</span>
+                      <span>{isSubmitting ? 'Checking...' : 'Test Audio Upload'}</span>
+                    </button>
+                    <input
+                      ref={audioInputRef}
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={handleVoiceFileUpload}
+                    />
+                  </div>
                 </>
               )}
 
               {(mode === 'text-to-speech' || mode === 'text-to-sign') && (
                 <div className="w-full text-left">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="material-symbols-outlined text-primary text-[20px]">edit_note</span>
-                    <label htmlFor="textInput" className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                      Enter Input Text (PRD FR-01)
-                    </label>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-primary text-[20px]">edit_note</span>
+                      <label htmlFor="textInput" className="font-headline-sm text-headline-sm text-on-surface font-semibold">
+                        Enter English Text (PRD FR-01)
+                      </label>
+                    </div>
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">
+                      {inputText.length}/2000
+                    </span>
                   </div>
                   <textarea
                     id="textInput"
                     rows={4}
+                    maxLength={2000}
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    placeholder="Type words, phrases or sentences to translate into speech and sign animations..."
+                    placeholder="Type English text (e.g., I do not need 2 tickets?) to validate and process..."
                     className="w-full p-space-md rounded-xl border border-surface-container-high bg-surface text-on-surface text-body-md outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
                   />
                   <div className="flex justify-end gap-2 mt-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (inputText.trim()) {
-                          setTranscription(inputText.trim());
-                          if (mode === 'text-to-speech') handleSpeak();
-                        }
-                      }}
-                      className="px-space-lg py-2.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary font-headline-sm text-headline-sm shadow-sm transition-all"
+                      disabled={isSubmitting}
+                      onClick={handleTextSubmit}
+                      className="px-space-lg py-2.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary font-headline-sm text-headline-sm shadow-sm transition-all disabled:opacity-60"
                     >
-                      {mode === 'text-to-speech' ? 'Synthesize Speech' : 'Generate Signs'}
+                      {isSubmitting
+                        ? 'Processing...'
+                        : mode === 'text-to-speech'
+                        ? 'Process & Speak'
+                        : 'Process Text'}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="mt-4 w-full text-left rounded-xl border border-error/30 bg-error/10 px-space-md py-3 text-body-sm text-error"
+                >
+                  {errorMessage}
+                </div>
+              )}
+
+              {warnings.length > 0 && (
+                <div className="mt-3 w-full text-left rounded-xl border border-surface-variant/50 bg-surface-container-low px-space-md py-2.5 text-body-sm text-on-surface-variant">
+                  {warnings.map((w, idx) => (
+                    <p key={idx}>{w}</p>
+                  ))}
                 </div>
               )}
             </div>
@@ -262,12 +489,16 @@ export default function TranslationHubPage() {
             {/* Bottom Helper / Meta Info */}
             <div className="pt-space-md text-center border-none relative z-10">
               <span className="font-label-sm text-label-sm text-outline tracking-wide uppercase font-semibold">
-                Supported formats: MP4, MOV, AVI • Real-time frame processing
+                {mode === 'sign-to-text'
+                  ? 'Sign model pending • Accepts MP4/MOV/AVI test uploads'
+                  : mode === 'speech-to-text'
+                  ? 'ASR provider pending • Accepts audio test uploads'
+                  : 'English text pipeline active • Preserves punctuation, negation & numbers'}
               </span>
             </div>
           </div>
 
-          {/* Right Column: Output Card (6 tracks) */}
+          {/* Right Column: Output Card */}
           <div className="lg:col-span-6 flex flex-col bg-surface-container-lowest rounded-xl p-space-xl shadow-sm min-h-[460px] justify-between border border-surface-container-high/40">
             <div>
               {/* Card Header & Output Mode Tabs */}
@@ -275,9 +506,8 @@ export default function TranslationHubPage() {
                 <div className="flex items-center gap-space-sm">
                   <h2 className="font-headline-md text-headline-md text-on-surface font-bold">Output</h2>
                   <span className="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container-low text-primary font-semibold">
-                    Realtime
+                    {outputMeta ? (outputMeta.authMode === 'authenticated' ? 'Authenticated' : 'Guest') : 'Standby'}
                   </span>
-                  <SampleDataBadge label="PRD FR-05" />
                 </div>
                 {/* Output Format Switcher */}
                 <div className="flex items-center bg-surface-container-low p-1 rounded-lg">
@@ -302,7 +532,9 @@ export default function TranslationHubPage() {
                     type="button"
                     onClick={() => {
                       setOutputTab('speech');
-                      handleSpeak();
+                      if (outputText || inputText.trim()) {
+                        speakText(outputText || inputText);
+                      }
                     }}
                   >
                     <span className="material-symbols-outlined text-[16px]">volume_up</span>
@@ -317,8 +549,8 @@ export default function TranslationHubPage() {
                   <div className="w-8 h-8 rounded-lg bg-surface-container-lowest flex items-center justify-center text-primary-container shadow-sm shrink-0">
                     <span className="material-symbols-outlined text-[18px]">translate</span>
                   </div>
-                  <p className="font-headline-sm text-headline-sm text-on-surface font-semibold truncate">
-                    {transcription}
+                  <p className="font-headline-sm text-headline-sm text-on-surface font-semibold break-words">
+                    {outputText || 'No processed output yet. Submit English text to see the backend response.'}
                   </p>
                 </div>
                 <button
@@ -326,8 +558,8 @@ export default function TranslationHubPage() {
                     speechSpeaking ? 'scale-110 bg-primary-container text-on-primary' : ''
                   }`}
                   type="button"
-                  onClick={handleSpeak}
-                  title="Pronounce output via Speech Synthesis"
+                  onClick={() => speakText(outputText || inputText)}
+                  title="Pronounce output via browser speechSynthesis"
                   aria-label="Pronounce output"
                 >
                   <span className="material-symbols-outlined text-[20px]">volume_up</span>
@@ -339,36 +571,34 @@ export default function TranslationHubPage() {
             <div className="flex-1 flex flex-col justify-end bg-surface-container rounded-xl overflow-hidden relative shadow-sm min-h-[260px] border border-surface-container-high/30">
               <div className="relative w-full h-full min-h-[220px] flex items-center justify-center overflow-hidden">
                 <img
-                  className="w-full h-full object-cover object-top transition-transform duration-500 hover:scale-105 select-none"
-                  alt="Young Indian woman demonstrating ISL"
+                  className="w-full h-full object-cover object-top select-none opacity-60"
+                  alt="Sample ISL reference illustration (avatar generation unavailable)"
                   src="https://lh3.googleusercontent.com/aida-public/AB6AXuDGkcFWWmPS0Jh2kZG8eaYLCCbY7q2pi1wIGES34OyfWDYsG2-ws25CxAAxOmASqNomV1sd1v7z12kn7zNL2o277ZXq0TaeMYTZW6ePwYBQtuLrp-KUmSbiZ9qnjZ3Q9ragBGOMVWlLi84hpeXflSJIXvMEr_Ea8Wgagbv8Y0TUcfEJX72BDPM172NqschJ9paZ-M5bhRpiELFGyRes_DNliYq94htiZYPR73sng_s"
                 />
-                {/* Video Floating Status Pill */}
-                <div className="absolute top-3 left-3 bg-inverse-surface/80 backdrop-blur-sm text-inverse-on-surface px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-secondary-container"></span>
-                  <span className="font-label-sm text-label-sm font-semibold tracking-wide">ISL Avatar Feed</span>
+                <div className="absolute top-3 left-3 flex items-center gap-2">
+                  <SampleDataBadge label="Sample Visual • Avatar Unavailable" />
                 </div>
-                {/* Sign Timing Indicator Pill */}
-                <div className="absolute top-3 right-3 bg-surface-container-lowest/90 backdrop-blur-sm text-on-surface px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold shadow-sm">
-                  00:03 / 00:05
+                <div className="absolute inset-x-4 bottom-4 bg-surface-container-lowest/95 backdrop-blur-sm rounded-lg p-3 border border-surface-container-high/50 shadow-sm">
+                  <p className="font-body-sm text-body-sm text-on-surface font-medium">
+                    {statusState.models?.avatar?.message ||
+                      'ISL avatar animation assets and generation pipeline are not yet connected.'}
+                  </p>
                 </div>
               </div>
 
               {/* Bottom Action Bar */}
               <div className="p-space-md bg-surface-container-lowest flex items-center justify-between border-t border-surface-container-high/40">
                 <div className="flex items-center gap-space-sm text-on-surface-variant font-label-md text-label-md">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">speed</span>
-                  <span>1.0x Normal Speed</span>
+                  <span className="material-symbols-outlined text-[18px] text-outline">info</span>
+                  <span>{avatarAvailable ? 'Avatar Ready' : 'Avatar Output Unavailable'}</span>
                 </div>
                 <button
-                  className="flex items-center gap-space-sm bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm px-space-lg py-2 rounded-lg shadow-sm transition-all active:scale-95"
+                  className="flex items-center gap-space-sm bg-surface-container text-on-surface-variant font-headline-sm text-headline-sm px-space-lg py-2 rounded-lg cursor-not-allowed opacity-75"
                   type="button"
-                  onClick={handlePlaySign}
+                  disabled={!avatarAvailable}
                 >
-                  <span className="material-symbols-outlined text-[18px]">
-                    {isPlayingSign ? 'replay' : 'play_arrow'}
-                  </span>
-                  <span>{isPlayingSign ? 'Replaying...' : 'Play Sign'}</span>
+                  <span className="material-symbols-outlined text-[18px]">play_disabled</span>
+                  <span>Play Sign (Unavailable)</span>
                 </button>
               </div>
             </div>
@@ -389,20 +619,20 @@ export default function TranslationHubPage() {
           </div>
           <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center gap-space-md border border-surface-container-high/30">
             <div className="w-10 h-10 rounded-lg bg-surface-container-low flex items-center justify-center text-secondary">
-              <span className="material-symbols-outlined text-[22px]">record_voice_over</span>
+              <span className="material-symbols-outlined text-[22px]">translate</span>
             </div>
             <div>
-              <div className="font-headline-sm text-headline-sm text-on-surface font-semibold">Dialect Support</div>
-              <div className="font-body-sm text-body-sm text-on-surface-variant">Recognizes Northern &amp; Southern Indian Sign Language variations.</div>
+              <div className="font-headline-sm text-headline-sm text-on-surface font-semibold">Language Scope</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">English text processing active; ISL recognition &amp; translation models pending.</div>
             </div>
           </div>
           <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center gap-space-md border border-surface-container-high/30">
             <div className="w-10 h-10 rounded-lg bg-surface-container-low flex items-center justify-center text-tertiary-container">
-              <span className="material-symbols-outlined text-[22px]">download_done</span>
+              <span className="material-symbols-outlined text-[22px]">volume_up</span>
             </div>
             <div>
-              <div className="font-headline-sm text-headline-sm text-on-surface font-semibold">Offline Cached</div>
-              <div className="font-body-sm text-body-sm text-on-surface-variant">Top 400 essential daily gestures ready without connectivity.</div>
+              <div className="font-headline-sm text-headline-sm text-on-surface font-semibold">Speech Fallback</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">Browser speechSynthesis used for English TTS; server ASR/TTS unavailable.</div>
             </div>
           </div>
         </div>
@@ -411,4 +641,3 @@ export default function TranslationHubPage() {
     </div>
   );
 }
-
