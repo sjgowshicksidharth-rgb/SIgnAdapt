@@ -1,7 +1,7 @@
 # SignAdapt — Tasks Remaining
 
 **Last Updated:** 2026-12-14  
-**Current Phase:** Phase 3 FastAPI & Frontend Integration Complete; Awaiting Phase 4 (ML & Data)
+**Current Phase:** Phase 4A Corpus Audit & Cleaning Complete; Awaiting Phase 4B (Splits, Features & Baseline Training)
 
 ---
 
@@ -36,14 +36,15 @@
 
 ---
 
-## ML & DATA — Phase 4 (Next Phase)
+## ML & DATA — Phase 4
 
-- [ ] M-01 — Dataset selection and preparation for Indian Sign Language (ISL)
-- [ ] M-02 — Establish feature extraction pipeline (MediaPipe landmarks / temporal sequences)
-- [ ] M-03 — Train / configure baseline recognition model
-- [ ] M-04 — Implement model evaluation metrics (Accuracy, F1, latency, confusion matrix)
-- [ ] M-05 — Model artifact storage and inference integration with `/api/v1/sign`
-- [ ] M-06 — Live ASR / server TTS / ISL avatar provider integration (when selected)
+- [x] M-01 — Dataset inspection, provenance, and offline audit/cleaning CLI for ISL-CSLRT (`ml/data_preparation/`, outputs in ignored `data/processed/isl_cslrt_audit/`)
+- [ ] M-02 — Reproducible train/val/test split definitions (`data/splits/`) respecting conflict quarantine and duplicate deduplication
+- [ ] M-03 — Establish feature extraction pipeline (MediaPipe landmarks / temporal sequences)
+- [ ] M-04 — Train / configure baseline recognition model
+- [ ] M-05 — Implement model evaluation metrics (Accuracy, F1, latency, confusion matrix)
+- [ ] M-06 — Model artifact storage and inference integration with `/api/v1/sign`
+- [ ] M-07 — Live ASR / server TTS / ISL avatar provider integration (when selected)
 
 ---
 

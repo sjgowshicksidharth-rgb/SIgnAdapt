@@ -1,39 +1,32 @@
 # SignAdapt — Current Implementation Status
 
 **Last Updated:** 2026-12-14  
-**Phase:** Phase 3 — FastAPI Backend and Frontend Integration Verified
+**Phase:** Phase 4A — ISL Corpus Audit and Cleaning Complete
 
 ---
 
 ## Current State
 
 ### Backend (`SIgnAdapt/backend`)
-- **Status:** **Implemented and verified locally on `127.0.0.1:8000`**
-- **Environment:** Project-local Python `3.15.0` virtual environment (`backend/.venv`) with FastAPI `0.168.0`, Uvicorn `0.56.0`, Pydantic Settings `2.16.4`, PyJWT `2.15.1` (`cryptography 51.0.1`), HTTPX `0.29.0`, and Pytest `8.4.2`.
-- **CORS:** Configured for `http://localhost:3000` and `http://127.0.0.1:3000`.
-- **Implemented Endpoints:**
-  - `GET /health` — Service health check.
-  - `GET /api/v1/models/status` — Separate truthful readiness for `text_processing` (`ready`), `reference_catalog` (`unavailable`), `recognition` (`unavailable`), `translation` (`unavailable`), `asr` (`unavailable`), `tts` (`client_only`), and `avatar` (`unavailable`).
-  - `POST /api/v1/text` — Bounded English text validation & normalization preserving punctuation, negation, names, and numbers (verified with `"I do not need 2 tickets?"`), with structured `422` errors for blank/oversized input.
-  - `POST /api/v1/sign`, `POST /api/v1/voice`, `POST /api/v1/speech` — Registered and returning structured `503` unavailable responses until their respective ML/speech providers are integrated.
-  - `GET /api/v1/auth/me` — Protected endpoint enforcing server-side Auth0 RS256 JWT verification (`iss`, `aud`, `exp`, `alg`, JWKS). Remains closed (`503`) when Auth0 is unconfigured and never accepts `sessionStorage` or custom guest headers.
-- **Verification:** `pytest -v` passed **10/10** tests (using mocked RSA keys/JWKS for Auth0 token tests), and a live Uvicorn probe on `127.0.0.1:8000` verified `/health`, `/api/v1/models/status`, `/api/v1/text`, `/api/v1/sign`, and `/api/v1/auth/me`.
+- **Status:** **Implemented and verified locally on `127.0.0.1:8000`** (Phase 3)
+- `GET /health`, `GET /api/v1/models/status`, `POST /api/v1/text`, `GET /api/v1/auth/me` (RS256 Auth0 JWT verification), and unavailable `503` stubs for `/api/v1/sign`, `/api/v1/voice`, `/api/v1/speech` implemented and tested (`pytest -v`: **10/10** passed).
 
 ### Frontend (`SIgnAdapt/frontend`)
-- **Status:** **Wired to FastAPI backend; production build and API client tests passing**
-- **API & Services (`src/services/`):**
-  - `api.js` — Sends Auth0 tokens only to the trusted `API_BASE_URL` origin, preserves `FormData` multipart boundaries, handles request timeouts, `AbortSignal` cancellation, and structured backend/network errors.
-  - `textService.js`, `signService.js`, `voiceService.js` — Connected to `/health`, `/api/v1/models/status`, `/api/v1/text`, `/api/v1/sign`, `/api/v1/voice`, and `/api/v1/speech`.
-- **Translation Hub (`src/pages/TranslationHubPage.jsx`):**
-  - Displays live backend status (`Text API Ready • ML Models Pending` or `Backend Offline (127.0.0.1:8000)`).
-  - Wires English text processing to `POST /api/v1/text`, preserves browser `window.speechSynthesis`, cancels in-flight requests on mode switch, and replaces canned outputs, fake timers, and unverified dialect/offline claims with truthful unavailable states and explicit sample labels.
-- **Verification:** `node --test tests/api.test.mjs` passed **3/3** tests, and `npm run build` succeeded cleanly.
-- **Preservation:** `stitch-designs/`, React 18/Vite/Tailwind UI, routes, Auth0 SPA flow, and guest evaluation flow remain intact.
+- **Status:** **Wired to FastAPI backend; production build and API client tests passing** (Phase 3)
+- `TranslationHubPage.jsx` wired to `/api/v1/models/status` and `/api/v1/text` with browser `speechSynthesis`, cancellation/stale-response protection, and truthful unavailable states (`node --test tests/api.test.mjs`: **3/3** passed; `npm run build` succeeded).
 
-### ML / Data (`SIgnAdapt/ml`, `SIgnAdapt/data`)
-- Directory skeletons preserved, awaiting Phase 4 (dataset selection, landmark extraction, training, and evaluation).
+### ML & Data (`SIgnAdapt/ml`, `SIgnAdapt/data`) — Phase 4A
+- **Status:** **Offline ISL-CSLRT corpus audit and cleaning CLI implemented and verified**
+- **Environment:** Separate ML environment at `ml/.venv` (`Python 3.15.0`, `openpyxl 3.1.5`, `opencv-python-headless 5.1.0.95`, `numpy 2.5.5`, `pillow 13.0.0`, `pytest 9.2.0`), documented in [ml/requirements.txt](file:///C:/Users/sjgow/Desktop/SIgnAdapt-Minor%20project/SIgnAdapt/ml/requirements.txt).
+- **Offline Audit CLI:** `ml/data_preparation/audit.py` (`python -m ml.data_preparation`), configured via `SIGNADAPT_DATASET_ROOT` (read-only corpus never modified).
+- **Real Corpus Audit Results** (outputs written to git-ignored `data/processed/isl_cslrt_audit/`):
+  - **Filesystem:** `687` sentence MP4s in `101` folders, `18,863` sentence JPGs in `97` folders, `1,036` word JPGs in `114` folders, `483` `Thumbs.db` files ignored.
+  - **Metadata vs. Disk:** `101` gloss CSV rows, `492` workbook-listed videos (`492` matched), `195` unlisted videos on disk, `1` malformed workbook row (`ISL_CSLRT_Corpus details.xlsx` row 494: `('', '>>>')`), `51` sentence-frame path mismatches (all in `i am hungry/3/ i am hungry (N).jpg` due to a stray leading space after `3/`), and `3` word-frame comparison-key collisions (`TELL  (1..3).jpg` vs `TELL (1..3).jpg`).
+  - **Aliases & Shared Glosses:** Detected folder `"which collegeschool are you from"` vs annotation `"which college school are you from"`, and shared gloss `WHAT YOU DO` across `"what are you doing"` and `"what do you do"` (distinct `phrase_id`s preserved).
+  - **Media, Headers & Conflicts:** All `687` MP4s decodable (`492` `mp42`, `195` `isom`; headers do not establish signer identity, `known_signer: null`). Quarantined `4` cross-label SHA-256 conflict groups (`8` clips), excluded `1` same-label duplicate (`i like you i love you/love.MP4`), leaving `678` included clips.
+  - **Rerun & Synthetic Tests:** Stable `clip_id`, `phrase_id`, and `group_id` verified across rerun on all `687` clips; synthetic fixture suite (`ml/data_preparation/tests/test_audit.py`) passed (`1 passed`).
 
 ---
 
 ## Next Steps
-Proceed to Phase 4: ISL dataset selection/preparation, feature extraction, baseline recognition model training/evaluation, and connecting real inference to `/api/v1/sign`.
+Proceed to Phase 4B: Signer/group-aware split design (`data/splits/`), MediaPipe/pose or frame feature extraction (`ml/features/`), and baseline ISL recognition training & evaluation (`ml/training/`, `ml/evaluation/`).

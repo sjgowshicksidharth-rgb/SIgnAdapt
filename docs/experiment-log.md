@@ -16,3 +16,20 @@
 - **Frontend API Client Suite (`node --test tests/api.test.mjs`):** `3 passed` (trusted origin token gating, `FormData` boundary preservation, backend offline, timeout, and `AbortController` cancellation).
 - **Frontend Production Build (`npm run build`):** Built `51` modules in `1.40s`.
 - **Limitations:** Live Auth0 Universal Login token exchange was not executed because real Auth0 tenant credentials are not configured in local `.env` files.
+
+## 2026-12-14 — Phase 4A ISL-CSLRT Corpus Audit & Cleaning
+
+- **Dataset:** ISL-CSLRT (Elakkiya R & Natarajan B, Mendeley Data V1, DOI `10.17632/kcmpdxky7p.1`, CC BY 4.0, `https://data.mendeley.com/datasets/kcmpdxky7p/1`).
+- **Audit CLI:** `ml/data_preparation/audit.py` (`python -m ml.data_preparation`), read-only against `SIGNADAPT_DATASET_ROOT`.
+- **Measured Real Corpus Counts (`data/processed/isl_cslrt_audit/`):**
+  - `687` sentence MP4s in `101` folders (`492` listed in `ISL_CSLRT_Corpus details.xlsx` with `mp42` header; `195` unlisted with `isom` header); `0` undecodable videos.
+  - `18,863` sentence JPGs in `97` folders; `1,036` word JPGs in `114` folders; `483` `Thumbs.db` ignored.
+  - `51` sentence-frame path mismatches (all in `i am hungry/3/ i am hungry (N).jpg` due to a leading space after `3/`).
+  - `1` malformed workbook row (`ISL_CSLRT_Corpus details.xlsx` row `494`: `('', '>>>')`).
+  - `3` word-frame comparison-key collisions (`TELL  (1..3).jpg` vs `TELL (1..3).jpg`).
+  - `4` cross-label SHA-256 conflict groups (`8` clips quarantined); `1` same-label duplicate group (`1` clip excluded); `678` clips included; `known_signer` = `null` for all clips.
+  - `15,988` candidate alternate-encoding pairs flagged at `duration_tolerance_sec=0.25, mad_threshold=1.0` (heuristic screen; requires tighter thresholding or manual review before exclusion).
+- **Verification:**
+  - Synthetic fixture suite (`ml/data_preparation/tests/test_audit.py`): `1 passed`.
+  - Real corpus rerun stability check: `clip_id`, `phrase_id`, and `group_id` identical across all `687` clips.
+- **No model training was performed in this phase.**
