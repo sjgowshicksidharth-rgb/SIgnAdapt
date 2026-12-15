@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, health, models, sign, speech, text, voice
+from app.api.routes import auth, health, media, models, phrases, sign, speech, text, voice
 from app.core.config import get_settings
 from app.core.security import AuthError
 from app.schemas.common import ErrorDetail, ErrorResponse
@@ -95,6 +95,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(models.router)
+    app.include_router(phrases.router)
+    app.include_router(media.router)
     app.include_router(text.router)
     app.include_router(sign.router)
     app.include_router(voice.router)

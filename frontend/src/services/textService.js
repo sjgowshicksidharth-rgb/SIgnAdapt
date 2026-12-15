@@ -8,6 +8,10 @@ export async function getModelsStatus({ signal, timeoutMs } = {}) {
   return apiRequest('/api/v1/models/status', { method: 'GET', signal, timeoutMs });
 }
 
+export async function getPilotPhrases({ signal, timeoutMs } = {}) {
+  return apiRequest('/api/v1/phrases', { method: 'GET', signal, timeoutMs });
+}
+
 export async function processText(
   { text, sourceLanguage = 'en', requestedAction = 'process' },
   { signal, timeoutMs, getAccessTokenSilently = null } = {}
@@ -31,5 +35,6 @@ export async function processText(
 export default {
   getHealth,
   getModelsStatus,
+  getPilotPhrases,
   processText,
 };

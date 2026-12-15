@@ -1,11 +1,12 @@
 # SignAdapt — Tasks Remaining
 
-**Last Updated:** 2026-12-14  
-**Current Phase:** Phase 4A Corpus Audit & Cleaning Complete; Awaiting Phase 4B (Splits, Features & Baseline Training)
+**Last Updated:** 2026-12-15  
+**Current Phase:** Phase 4E Video Upload & Camera Recognition Complete; Awaiting Phase 5 (Practice Mode / ASR / Expanded Data)
 
 ---
 
 ## FRONTEND — Stage 2 (Completed)
+
 - [x] F-01 — Project configuration (`package.json`, `vite.config.js`, `tailwind.config.js`, `postcss.config.js`, `index.html`)
 - [x] F-02 — Global styles (`src/styles/index.css`)
 - [x] F-03 — Entry points (`src/main.jsx`, `src/App.jsx`)
@@ -39,15 +40,17 @@
 ## ML & DATA — Phase 4
 
 - [x] M-01 — Dataset inspection, provenance, and offline audit/cleaning CLI for ISL-CSLRT (`ml/data_preparation/`, outputs in ignored `data/processed/isl_cslrt_audit/`)
-- [ ] M-02 — Reproducible train/val/test split definitions (`data/splits/`) respecting conflict quarantine and duplicate deduplication
-- [ ] M-03 — Establish feature extraction pipeline (MediaPipe landmarks / temporal sequences)
-- [ ] M-04 — Train / configure baseline recognition model
-- [ ] M-05 — Implement model evaluation metrics (Accuracy, F1, latency, confusion matrix)
-- [ ] M-06 — Model artifact storage and inference integration with `/api/v1/sign`
+- [x] M-01b — Phase 4B 10-phrase pilot review catalog, opaque ID media streaming with byte-range support, whole-phrase `/api/v1/text` lookup, and HTML `<video>` player in `TranslationHubPage.jsx`
+- [x] M-02 — Reproducible train/val/test split definitions (`data/splits/isl_cslrt_pilot_v1/`) respecting conflict quarantine and duplicate deduplication (`recording-disjoint`, `train=40`, `val=10`, `test=20`, 5-fold CV)
+- [x] M-03 — Establish shared landmark extraction & preprocessing pipeline (`ml/features/landmarks.py`, `ml/features/preprocessing.py`, `ml/features/extract.py`, `374-dim` MediaPipe Holistic features cached in `data/processed/isl_cslrt_features_v1/`)
+- [x] M-04 — Train / configure baseline recognition models (`ml/models/classifiers.py`, `ml/training/train.py`, `ml/training/predict.py`: Pooled MLP, BiGRU, Temporal Transformer compared via 5-fold grouped CV + held-out test on RTX 5070 Ti GPU)
+- [x] M-05 — Implement model evaluation metrics (`ml/evaluation/metrics.py`: accuracy, macro-F1, per-class support, confusion matrix, latency, peak VRAM)
+- [x] M-06 — Model artifact storage and inference integration with `/api/v1/sign` and `TranslationHubPage.jsx` (upload + explicit `getUserMedia`/`MediaRecorder` capture, closed-set & unvalidated-rejection notices)
 - [ ] M-07 — Live ASR / server TTS / ISL avatar provider integration (when selected)
 
 ---
 
 ## Notes
+
 - `stitch-designs/` remains preserved as the immutable reference design suite.
 - Live Auth0 end-to-end login + backend token verification requires real tenant values in `backend/.env` and `frontend/.env` (not committed to Git).

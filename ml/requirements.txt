@@ -1,5 +1,7 @@
-# SignAdapt ML Data Preparation & Audit Dependencies
+# SignAdapt ML Data Preparation, Feature Extraction & Training Dependencies
 openpyxl>=3.1,<4.0
 opencv-python-headless>=4.10,<6.0
 pillow>=10.0,<14.0
+mediapipe>=1.4,<2.0
+torch>=2.10,<3.0
 pytest>=8.0,<10.0

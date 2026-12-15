@@ -9,6 +9,7 @@ def _make_client(auth0_domain: str = "", auth0_audience: str = "") -> TestClient
     settings = Settings(
         auth0_domain=auth0_domain,
         auth0_audience=auth0_audience,
+        sign_model_dir="",
     )
     app.dependency_overrides[get_settings] = lambda: settings
     return TestClient(app)

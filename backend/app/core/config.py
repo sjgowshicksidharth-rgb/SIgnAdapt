@@ -1,7 +1,8 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,43 @@ class Settings(BaseSettings):
     auth0_audience: str = ""
     auth0_issuer: str = ""
     auth0_algorithms: List[str] = ["RS256"]
+
+    dataset_root: str = Field(
+        default="",
+        validation_alias=AliasChoices("SIGNADAPT_DATASET_ROOT", "DATASET_ROOT"),
+    )
+    pilot_catalog_path: str = Field(
+        default=str(
+            Path(__file__).resolve().parents[3]
+            / "data"
+            / "processed"
+            / "isl_cslrt_audit"
+            / "pilot_catalog.json"
+        )
+    )
+    sign_model_dir: str = Field(
+        default=str(
+            Path(__file__).resolve().parents[3]
+            / "artifacts"
+            / "models"
+            / "isl_pilot_v1"
+        )
+    )
+    mediapipe_model_path: str = Field(
+        default=str(
+            Path(__file__).resolve().parents[3]
+            / "artifacts"
+            / "models"
+            / "mediapipe"
+            / "holistic_landmarker.task"
+        )
+    )
+    max_sign_video_bytes: int = 50 * 1024 * 1024
+    max_sign_video_duration_sec: float = 20.0
+    min_sign_video_duration_sec: float = 0.35
+    sign_uncertainty_threshold: float = 0.45
+    sign_min_margin: float = 0.10
+    sign_min_motion_score: float = 0.015
 
     @field_validator("cors_origins", mode="before")
     @classmethod

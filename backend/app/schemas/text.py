@@ -46,3 +46,13 @@ class TextProcessResponse(BaseModel):
     tts_status: ComponentReadiness
     avatar_status: ComponentReadiness
     warnings: List[str] = Field(default_factory=list)
+    matched_phrase: bool = False
+    match_type: Optional[str] = None
+    phrase_id: Optional[str] = None
+    clip_id: Optional[str] = None
+    caption: Optional[str] = None
+    gloss: Optional[str] = None
+    source_type: Optional[str] = None
+    review_state: Optional[str] = None
+    review_label: Optional[str] = None
+    media_url: Optional[str] = None
