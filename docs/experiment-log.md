@@ -83,3 +83,49 @@
   - `node --test tests/api.test.mjs tests/signService.test.mjs`: **4 passed** (simulated camera `Blob` upload + cancellation with mocked `fetch`).
   - `npm run build`: built `51` modules in `1.40s`.
 - **Simulation / Limitations:** Live physical webcam hardware (`getUserMedia`) and browser-denied permission prompts were not driven in a headless browser; camera upload & cancellation were verified via `Blob` `FormData` unit tests and production build compilation.
+
+## 2026-12-16 — Phase 5A Multilingual Text Layer & IndicTrans2 Evaluation
+
+- **IndicTrans2 Evaluation (`ai4bharat/indictrans2-indic-en-dist-200M`, `ai4bharat/indictrans2-en-indic-dist-200M`):**
+  - License: `MIT` (gated on Hugging Face; requires accepting terms + `huggingface-cli login` + `transformers` + `IndicTransToolkit` with FLORES-200 tags `eng_Latn`, `tam_Taml`, `tel_Telu`, `kan_Knda`, `mal_Mlym`, `hin_Deva`).
+  - Local Environment Status: `transformers: False`, `IndicTransToolkit: False`, local weights absent -> provider kept truthfully `unavailable` (`status: "unavailable"`).
+- **Adapter & Phrase Table Tests (`backend/tests/test_multilingual.py`):**
+  - `pytest -v`: **20 passed** in `12.89s`.
+  - Tested all 5 regional languages (`ta`, `te`, `kn`, `ml`, `hi`) in both directions, confirmation-before-ISL lookup, Hindi/Tamil negatives and numbered questions, blank/unsupported inputs, offline IndicTrans2 reporting, and `_MockIndicTransAdapter` FLORES-200 tag routing + reviewed-table bypass.
+  - **Bilingual Human Evaluation:** Not yet performed; all 10×5 non-English entries in `multilingual_pilot_phrases.json` remain marked `pending_bilingual_review` (`reviewed_by: null`).
+  - **Live IndicTrans2 Latency:** Not measured because gated weights and `transformers`/`IndicTransToolkit` are not installed locally.
+- **Frontend Verification:** `node --test tests/api.test.mjs tests/signService.test.mjs` (**4 passed**); `npm run build` (`51` modules in `2.54s`).
+
+### Live Local IndicTrans2 Inference Measured (2026-12-16)
+- **Installed Stack:** `IndicTransToolkit==1.1.1` (built with MSVC C++ Build Tools), `transformers==4.57.6`, `sentencepiece==0.2.3`, `sacremoses==0.2.0`, `huggingface_hub==0.36.2`.
+- **Weights:** `ai4bharat/indictrans2-indic-en-dist-200M` and `ai4bharat/indictrans2-en-indic-dist-200M` downloaded into git-ignored `artifacts/models/indictrans2/` and wired via `backend/.env`.
+- **Measured CPU Inference (`use_cache=False`):**
+  - `indic-en`: `hi->en` (`4458.57 ms` cold load) `"मेरी मदद मत करो।"` -> `"Don't help me."`; `ta->en` (`293.03 ms`) `"எனக்கு 2 டிக்கெட் தேவையில்லை?"` -> `"I don't need 2 tickets?"`; `te->en` (`281.41 ms`) -> `"Don't I need 2 tickets?"`; `kn->en` (`268.54 ms`) -> `"Don't want 2 tickets?"`; `ml->en` (`259.17 ms`) -> `"I don't want 2 tickets?"`.
+  - `en-indic` (`"I do not need 2 tickets?"`): `hi` (`1003.36 ms` cold load) `"मुझे 2 टिकटों की आवश्यकता नहीं है?"`; `ta` (`423.91 ms`) `"எனக்கு 2 டிக்கெட்டுகள் தேவையில்லை?"`; `te` (`423.30 ms`) `"నాకు 2 టిక్కెట్లు అవసరం లేదా?"`; `kn` (`402.06 ms`) `"ನನಗೆ 2 ಟಿಕೆಟ್ಗಳ ಅಗತ್ಯವಿಲ್ಲವೇ?"`; `ml` (`523.82 ms`) `"എനിക്ക് 2 ടിക്കറ്റുകൾ വേണ്ടേ?"`.
+- **Bilingual Human Evaluation:** Still pending; all 50 phrase-table entries remain `pending_bilingual_review` (`reviewed_by: null`).
+
+## 2026-12-16 — Phase 5B Speech Recognition (Whisper-tiny) & Speech Output
+
+- **ASR Provider (`openai/whisper-tiny` in `artifacts/models/whisper/whisper-tiny`):**
+  - Backend environment: `backend/.venv` (`torch==2.15.0+cpu`, `cuda_available: False`, `transformers==4.57.6`, `soundfile==0.14.0`). Note: `ml/.venv` has `torch==2.14.1+cu130` with `cuda: True` (`NVIDIA GeForce RTX 5070 Ti Laptop GPU`), while FastAPI runs on CPU `torch`.
+  - Real `LocalWhisperASRProvider` profiling (`1.5s` 16 kHz mono WAV fixture): cold model load `3427.6 ms`, CPU inference `192.3 ms` (`task="transcribe"`, `language="en"`).
+  - **Language WER / CER Status:** Because no ground-truth spoken audio dataset with reference transcripts is in the repo for `en`, `ta`, `te`, `kn`, `ml`, or `hi`, WER/CER across all 6 languages remains `untested` with real human speech recordings (`backend/app/services/asr_service.py` marks `en` capability checked locally and regional languages `untested` for WER).
+- **Backend Verification (`backend/tests/test_voice_and_speech.py`):**
+  - `pytest -v`: **22 passed** in `9.78s`.
+  - Covered: unconfigured `503` for `/api/v1/voice` & `/api/v1/speech`, unsupported audio extension (`400`), corrupt/empty file (`422`), duration below `0.3s` (`422`), RMS silence detection (`status: "silence_detected"`), `_MockASRBackend` original-language transcript preservation (`ta` without English overwrite), and `_MockTTSBackend` audio byte synthesis.
+- **Frontend Verification (`frontend/tests/voiceService.test.mjs`, `npm.cmd run build`):**
+  - `node --test tests/*.test.mjs`: **6 passed** (including WAV `Blob` upload + cancellation and `503`/WAV `Blob` handling for `synthesizeSpeech`).
+  - `npm.cmd run build`: `52` modules built in `1.44s`.
+  - Live microphone hardware (`getUserMedia`), denied permission prompts, and browser `speechSynthesis.getVoices()` lists depend on the host browser/OS audio stack and were verified via unit tests + build compilation rather than headless browser UI automation.
+
+## 2026-12-16 — Phase 6A 3D Avatar Viewer & Manifest-Driven Sequence Planner
+
+- **Renderer & Compatibility:** Installed `three` in React 18.3.1 `frontend/` (`AvatarViewer.jsx` uses plain Three.js `WebGLRenderer`, `GLTFLoader`, `AnimationMixer`, `ResizeObserver`, and `webglcontextlost`/`restored` listeners instead of React 19 / Fiber 9).
+- **Copied Prototype Rig (`frontend/public/assets/avatar-test.glb`, `CC0-1.0`):** `741,460` bytes, `42` bones (`30` finger joints), `0` facial morph targets, clips `arm-check` (`3s`) and `finger-check` (`3s`).
+- **Backend Verification (`backend/tests/test_avatar.py` & `test_api.py`):**
+  - `pytest -v`: **26 passed** in `10.21s`.
+  - Verified `GET /api/v1/avatar/status` (`viewer_ready: true`, `reviewed_phrase_count: 0`), `GET /api/v1/avatar/test-plan` (`arm-check` 3s + `finger-check` 3s, `transition_seconds: 0`, `review_status: "animation_test"`), `POST /api/v1/avatar/plan` (`422 avatar_motion_unavailable` — never maps phrases to test motion), path traversal rejection, and draft-entry rejection (`409 review_required`).
+- **Frontend Verification (`frontend/tests/avatarPlayback.test.mjs`, `npm.cmd run build`):**
+  - `node --test tests/*.test.mjs`: **9 passed** (covers `validatePlan` duration mismatch & blended-transition rejection, `clipAtTime` 0–3s `arm-check` -> 3–6s `finger-check` -> stop at `6.0s`, and `inspectRig` joint/morph detection).
+  - `npm.cmd run build`: `60` modules built in `2.30s`.
+- **Browser Automation Limitation:** Chrome DevTools connection failed (`ENOENT: DevToolsActivePort`) because remote debugging was not enabled in Chrome (`chrome://inspect/#remote-debugging`), so live WebGL canvas rendering and interactive resize/WebGL-loss UI clicks remain to be checked interactively in the user's browser at `http://localhost:3000/translation?mode=text-to-sign`.

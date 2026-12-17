@@ -1,16 +1,21 @@
-import { apiRequest } from './api';
+import { apiRequest, fetchWithAuth, ApiError } from './api.js';
 
 export async function transcribeVoice(
   audioFileOrBlob,
-  { signal, timeoutMs, getAccessTokenSilently = null } = {}
+  { filename = null, language = 'en', signal, timeoutMs = 45000, getAccessTokenSilently = null } = {}
 ) {
   const formData = new FormData();
   if (audioFileOrBlob) {
-    formData.append('file', audioFileOrBlob);
+    const resolvedName =
+      filename ||
+      (typeof audioFileOrBlob.name === 'string' && audioFileOrBlob.name) ||
+      'mic-recording.wav';
+    formData.append('file', audioFileOrBlob, resolvedName);
   }
 
+  const query = language ? `?language=${encodeURIComponent(language)}` : '';
   return apiRequest(
-    '/api/v1/voice',
+    `/api/v1/voice${query}`,
     {
       method: 'POST',
       body: formData,
@@ -22,10 +27,10 @@ export async function transcribeVoice(
 }
 
 export async function synthesizeSpeech(
-  { text, language = 'en-IN' },
-  { signal, timeoutMs, getAccessTokenSilently = null } = {}
+  { text, language = 'en' },
+  { signal, timeoutMs = 20000, getAccessTokenSilently = null } = {}
 ) {
-  return apiRequest(
+  const response = await fetchWithAuth(
     '/api/v1/speech',
     {
       method: 'POST',
@@ -35,6 +40,22 @@ export async function synthesizeSpeech(
     },
     getAccessTokenSilently
   );
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const errObj = data?.error;
+    throw new ApiError(
+      errObj?.message || data?.detail || `TTS request failed with status ${response.status}.`,
+      {
+        status: response.status,
+        code: errObj?.code || `http_${response.status}`,
+        details: errObj?.details || null,
+        requestId: errObj?.request_id || null,
+      }
+    );
+  }
+
+  return response.blob();
 }
 
 export default {

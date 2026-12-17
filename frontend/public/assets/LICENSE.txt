@@ -1,0 +1,5 @@
+Original SignAdapt procedural test avatar and motion clips
+CC0 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+No third-party meshes, textures, captured motion, or sign-language resources were used.
+These movements are animation tests, not ISL.

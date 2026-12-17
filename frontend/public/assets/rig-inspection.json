@@ -1,0 +1,68 @@
+{
+  "asset": "avatar-test.glb",
+  "review_status": "animation_test",
+  "licence": "CC0-1.0",
+  "creator": "SignAdapt procedural test rig",
+  "source": "scripts/generate-avatar.mjs",
+  "rig_type": "Articulated bone hierarchy with rigid child meshes; not a skinned production avatar",
+  "bones": [
+    "Hips",
+    "LeftLeg",
+    "RightLeg",
+    "Spine",
+    "Neck",
+    "Head",
+    "LeftUpperArm",
+    "LeftForearm",
+    "LeftWrist",
+    "LeftIndex1",
+    "LeftIndex2",
+    "LeftIndex3",
+    "LeftMiddle1",
+    "LeftMiddle2",
+    "LeftMiddle3",
+    "LeftRing1",
+    "LeftRing2",
+    "LeftRing3",
+    "LeftLittle1",
+    "LeftLittle2",
+    "LeftLittle3",
+    "LeftThumb1",
+    "LeftThumb2",
+    "LeftThumb3",
+    "RightUpperArm",
+    "RightForearm",
+    "RightWrist",
+    "RightIndex1",
+    "RightIndex2",
+    "RightIndex3",
+    "RightMiddle1",
+    "RightMiddle2",
+    "RightMiddle3",
+    "RightRing1",
+    "RightRing2",
+    "RightRing3",
+    "RightLittle1",
+    "RightLittle2",
+    "RightLittle3",
+    "RightThumb1",
+    "RightThumb2",
+    "RightThumb3"
+  ],
+  "facial_morph_targets": [],
+  "clips": [
+    {
+      "name": "arm-check",
+      "duration_seconds": 3
+    },
+    {
+      "name": "finger-check",
+      "duration_seconds": 3
+    }
+  ],
+  "limitations": [
+    "Test motion is not ISL.",
+    "No facial morph targets or sign-specific expressions.",
+    "Production assets require ISL-fluent review and may require retargeting to this joint naming contract."
+  ]
+}

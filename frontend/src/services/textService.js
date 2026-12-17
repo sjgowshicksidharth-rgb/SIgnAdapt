@@ -13,7 +13,13 @@ export async function getPilotPhrases({ signal, timeoutMs } = {}) {
 }
 
 export async function processText(
-  { text, sourceLanguage = 'en', requestedAction = 'process' },
+  {
+    text,
+    sourceLanguage = 'en',
+    targetLanguage = null,
+    requestedAction = 'process',
+    confirmedEnglish = null,
+  },
   { signal, timeoutMs, getAccessTokenSilently = null } = {}
 ) {
   return apiRequest(
@@ -23,7 +29,9 @@ export async function processText(
       body: JSON.stringify({
         text,
         source_language: sourceLanguage,
+        target_language: targetLanguage,
         requested_action: requestedAction,
+        confirmed_english: confirmedEnglish,
       }),
       signal,
       timeoutMs,

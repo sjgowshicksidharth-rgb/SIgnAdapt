@@ -2,7 +2,7 @@ import { apiRequest } from './api.js';
 
 export async function recognizeSign(
   fileOrBlob,
-  { filename = null, signal, timeoutMs = 45000, getAccessTokenSilently = null } = {}
+  { filename = null, targetLanguage = 'en', signal, timeoutMs = 45000, getAccessTokenSilently = null } = {}
 ) {
   const formData = new FormData();
   if (fileOrBlob) {
@@ -13,8 +13,9 @@ export async function recognizeSign(
     formData.append('file', fileOrBlob, resolvedName);
   }
 
+  const query = targetLanguage ? `?target_language=${encodeURIComponent(targetLanguage)}` : '';
   return apiRequest(
-    '/api/v1/sign',
+    `/api/v1/sign${query}`,
     {
       method: 'POST',
       body: formData,

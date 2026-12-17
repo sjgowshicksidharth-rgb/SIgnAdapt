@@ -1,7 +1,7 @@
 # SignAdapt — Tasks Remaining
 
-**Last Updated:** 2026-12-15  
-**Current Phase:** Phase 4E Video Upload & Camera Recognition Complete; Awaiting Phase 5 (Practice Mode / ASR / Expanded Data)
+**Last Updated:** 2026-12-16  
+**Current Phase:** Phase 6A 3D Avatar Viewer Complete; Pending ISL-Fluent 3D Motion Assets, Bilingual Review & Real Speech WER/CER Evaluation
 
 ---
 
@@ -46,7 +46,13 @@
 - [x] M-04 — Train / configure baseline recognition models (`ml/models/classifiers.py`, `ml/training/train.py`, `ml/training/predict.py`: Pooled MLP, BiGRU, Temporal Transformer compared via 5-fold grouped CV + held-out test on RTX 5070 Ti GPU)
 - [x] M-05 — Implement model evaluation metrics (`ml/evaluation/metrics.py`: accuracy, macro-F1, per-class support, confusion matrix, latency, peak VRAM)
 - [x] M-06 — Model artifact storage and inference integration with `/api/v1/sign` and `TranslationHubPage.jsx` (upload + explicit `getUserMedia`/`MediaRecorder` capture, closed-set & unvalidated-rejection notices)
-- [ ] M-07 — Live ASR / server TTS / ISL avatar provider integration (when selected)
+- [x] M-07a — Multilingual text layer (`en`, `ta`, `te`, `kn`, `ml`, `hi`) with `TranslationProvider`, local `multilingual_pilot_phrases.json` (`pending_bilingual_review`), optional lazy `IndicTrans2LocalProvider`, confirmation-before-ISL flow, and `TranslationHubPage.jsx` language selectors
+- [ ] M-07b — Bilingual human review of `multilingual_pilot_phrases.json`
+- [x] M-08a — Local Whisper-tiny ASR (`POST /api/v1/voice`, `voiceService.js`, `audioWavRecorder.js`, editable transcript confirmation) + runtime browser `speechSynthesis` matching + `LocalTTSAdapter` (`POST /api/v1/speech`) backed by local `facebook/mms-tts-*` models (`en`, `ta`, `te`, `kn`, `ml`, `hi`)
+- [ ] M-08b — Language-specific WER/CER evaluation on real speech recordings
+- [x] M-09a — Phase 6A React 18 + Three.js 3D Avatar Viewer (`AvatarViewer.jsx`, `avatarPlayback.js`, `avatar_service.py`, `/api/v1/avatar/*`), separated `"Animation test — not ISL"` 6s sequence (`avatar-test.glb`), and `docs/avatar-motion-workflow.md`
+- [ ] M-09b — Authoring, retargeting, and ISL-fluent review of real 3D ISL signing clips in `backend/data/avatar_manifest.json` (`reviewed_phrase_count: 0`)
+- [ ] M-10 — Practice Mode & continuous sign/gloss sequence recognition (future phase)
 
 ---
 

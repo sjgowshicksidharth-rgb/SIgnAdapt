@@ -53,7 +53,16 @@ class PilotCatalogService:
         if self._loaded:
             return
         self._loaded = True
-        catalog_path = Path(self.settings.pilot_catalog_path)
+        raw_catalog = (self.settings.pilot_catalog_path or "").strip()
+        catalog_path = (
+            Path(raw_catalog)
+            if raw_catalog
+            else Path(__file__).resolve().parents[3]
+            / "data"
+            / "processed"
+            / "isl_cslrt_audit"
+            / "pilot_catalog.json"
+        )
         if not catalog_path.is_file():
             self._catalog_data = None
             return

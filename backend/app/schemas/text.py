@@ -5,19 +5,28 @@ from app.core.config import get_settings
 from app.schemas.models import ComponentReadiness
 
 
-SupportedSourceLanguage = Literal["en", "en-IN", "en-US"]
+SupportedSourceLanguage = Literal["en", "en-IN", "en-US", "ta", "te", "kn", "ml", "hi"]
+SupportedTargetLanguage = Literal["en", "ta", "te", "kn", "ml", "hi"]
 RequestedTextAction = Literal["normalize", "text-to-speech", "text-to-sign", "process"]
 
 
 class TextProcessRequest(BaseModel):
-    text: str = Field(..., description="Bounded English text input.")
+    text: str = Field(..., description="Bounded Unicode text input.")
     source_language: SupportedSourceLanguage = Field(
         default="en",
-        description="Source language code (English variants supported in Phase 3).",
+        description="Source language code (en, ta, te, kn, ml, hi).",
+    )
+    target_language: Optional[SupportedTargetLanguage] = Field(
+        default=None,
+        description="Optional target display/speech language code.",
     )
     requested_action: RequestedTextAction = Field(
         default="process",
         description="Requested downstream action.",
+    )
+    confirmed_english: Optional[str] = Field(
+        default=None,
+        description="User-confirmed English intermediate meaning before whole-phrase ISL lookup.",
     )
 
     @field_validator("text")
@@ -39,7 +48,14 @@ class TextProcessResponse(BaseModel):
     original_text: str
     processed_text: str
     source_language: SupportedSourceLanguage
+    target_language: SupportedTargetLanguage = "en"
     requested_action: RequestedTextAction
+    english_intermediate: Optional[str] = None
+    translated_output: Optional[str] = None
+    translation_source: Optional[str] = None
+    review_status: Optional[str] = None
+    confirmation_required: bool = False
+    translation_latency_ms: float = 0.0
     auth_mode: Literal["guest", "authenticated"]
     user_sub: Optional[str] = None
     meaning_preserved: bool = True

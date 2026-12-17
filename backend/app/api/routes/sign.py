@@ -10,7 +10,9 @@ from fastapi.responses import JSONResponse
 from app.core.config import Settings, get_settings
 from app.core.security import AuthUser, get_optional_user
 from app.schemas.common import ErrorDetail, ErrorResponse
+from app.services.model_status_service import get_phrase_table, get_translation_provider
 from app.services.recognition_service import RecognitionServiceError, get_recognition_service
+from app.services.translation_provider import base_language_code
 
 router = APIRouter(prefix="/api/v1", tags=["Sign"])
 
@@ -41,6 +43,7 @@ def _error_response(status_code: int, code: str, message: str, request_id: str, 
 @router.post("/sign")
 async def recognize_sign(
     file: Optional[UploadFile] = File(default=None),
+    target_language: str = "en",
     settings: Settings = Depends(get_settings),
     user: Optional[AuthUser] = Depends(get_optional_user),
 ):
@@ -95,9 +98,47 @@ async def recognize_sign(
             return _error_response(422, "empty_video_file", "Uploaded video file is empty.", request_id)
 
         result = recognizer.recognize_video_file(tmp_path)
+
+        # Optional Phase 5A localization of recognized English caption
+        tgt_lang = base_language_code(target_language)
+        localized_caption = None
+        caption_source = None
+        caption_review_status = None
+        if result.get("status") == "recognized" and result.get("english_caption"):
+            if tgt_lang == "en":
+                localized_caption = result["english_caption"]
+                caption_source = "source_english"
+                caption_review_status = "source_english"
+            else:
+                table = get_phrase_table(settings)
+                loc = table.get_localized_caption(result["phrase_id"], tgt_lang)
+                if loc and loc["review_status"] == "reviewed":
+                    localized_caption = loc["text"]
+                    caption_source = "reviewed_localized"
+                    caption_review_status = "reviewed"
+                else:
+                    translator = get_translation_provider(settings)
+                    mt_res = translator.translate(result["english_caption"], "en", tgt_lang)
+                    if mt_res.available and mt_res.translated_text:
+                        localized_caption = mt_res.translated_text
+                        caption_source = "machine_generated"
+                        caption_review_status = "machine_generated"
+                    elif loc:
+                        localized_caption = loc["text"]
+                        caption_source = "unreviewed_seed"
+                        caption_review_status = loc["review_status"]
+                    else:
+                        localized_caption = result["english_caption"]
+                        caption_source = "english_fallback"
+                        caption_review_status = "translation_unavailable"
+
         return {
             "request_id": request_id,
             "auth_mode": "authenticated" if user else "guest",
+            "localized_language": tgt_lang,
+            "localized_caption": localized_caption,
+            "caption_source": caption_source,
+            "caption_review_status": caption_review_status,
             **result,
         }
     except RecognitionServiceError as exc:

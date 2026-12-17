@@ -9,7 +9,12 @@ def _make_client(auth0_domain: str = "", auth0_audience: str = "") -> TestClient
     settings = Settings(
         auth0_domain=auth0_domain,
         auth0_audience=auth0_audience,
+        dataset_root="",
         sign_model_dir="",
+        indictrans2_indic_en_path="",
+        indictrans2_en_indic_path="",
+        asr_model_path="",
+        tts_model_path="",
     )
     app.dependency_overrides[get_settings] = lambda: settings
     return TestClient(app)
@@ -53,7 +58,9 @@ def test_models_status_reports_separate_readiness():
     assert data["asr"]["available"] is False
     assert data["tts"]["available"] is False
     assert data["tts"]["status"] == "client_only"
-    assert data["avatar"]["available"] is False
+    assert data["avatar"]["available"] is True
+    assert data["avatar_details"]["viewer_ready"] is True
+    assert data["avatar_details"]["reviewed_phrase_count"] == 0
     assert data["auth0_configured"] is False
 
 
@@ -74,7 +81,7 @@ def test_guest_text_preserves_meaning_punctuation_negation_names_and_numbers():
     assert data["processed_text"] == "I do not need 2 tickets?"
     assert data["auth_mode"] == "guest"
     assert data["meaning_preserved"] is True
-    assert data["avatar_status"]["available"] is False
+    assert data["avatar_status"]["available"] is True
     assert len(data["warnings"]) >= 1
 
     # Additional check for proper names, contractions, numbers, and punctuation

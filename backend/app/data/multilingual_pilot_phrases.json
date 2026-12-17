@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.0.0",
+  "note": "Local multilingual phrase table keyed by stable Stage 4B phrase_id. All non-English entries are marked pending_bilingual_review until verified by a qualified bilingual reviewer; no human review is fabricated.",
+  "phrases": [
+    {
+      "phrase_id": "phrase_2c5d45ac58bb",
+      "en": "are you free today",
+      "translations": {
+        "ta": { "text": "இன்று நீங்கள் ஓய்வாக இருக்கிறீர்களா?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీరు ఈరోజు ఖాళీగా ఉన్నారా?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನೀವು ಇಂದು ಬಿಡುವಾಗಿದ್ದೀರಾ?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾ ഇന്ന് ഒഴിവിലാണോ?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "क्या आप आज खाली हैं?", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_375d8089619e",
+      "en": "help me",
+      "translations": {
+        "ta": { "text": "எனக்கு உதவுங்கள்", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "నాకు సహాయం చేయండి", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನನಗೆ ಸಹಾಯ ಮಾಡಿ", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "എന്നെ സഹായിക്കൂ", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "मेरी मदद करो", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_332f6decc997",
+      "en": "how old are you",
+      "translations": {
+        "ta": { "text": "உங்களுக்கு என்ன வயது?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీ వయస్సు ఎంత?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನಿಮ್ಮ ವಯಸ್ಸು ಎಷ್ಟು?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾക്ക് എത്ര വയസ്സായി?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "आपकी उम्र क्या है?", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_b8f820fb0861",
+      "en": "who are you",
+      "translations": {
+        "ta": { "text": "நீங்கள் யார்?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీరు ఎవరు?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನೀವು ಯಾರು?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾ ആരാണ്?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "आप कौन हैं?", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_dc4de8e3e66d",
+      "en": "you are welcome",
+      "translations": {
+        "ta": { "text": "நல்வரவு", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీకు స్వాగతం", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನಿಮಗೆ ಸ್ವಾಗತ", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾക്ക് സ്വാഗതം", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "आपका स्वागत है", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_22092246866d",
+      "en": "do not hurt me",
+      "translations": {
+        "ta": { "text": "என்னை காயப்படுத்தாதீர்கள்", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "నన్ను బాధపెట్టవద్దు", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನನ್ನನ್ನು ನೋಯಿಸಬೇಡಿ", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "എന്നെ വേദനിപ്പിക്കരുത്", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "मुझे चोट मत पहुँचाओ", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_db65c11b6117",
+      "en": "how can i help you",
+      "translations": {
+        "ta": { "text": "நான் உங்களுக்கு எப்படி உதவ முடியும்?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "నేను మీకు ఎలా సహాయం చేయగలను?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನಾನು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಬಹುದು?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "എനിക്ക് നിങ്ങളെ എങ്ങനെ സഹായിക്കാനാകും?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "मैं आपकी कैसे मदद कर सकता हूँ?", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_f0c065e843ab",
+      "en": "comb your hair",
+      "translations": {
+        "ta": { "text": "உங்கள் தலைமுடியை சீவுங்கள்", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీ జుట్టు దువ్వుకోండి", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನಿಮ್ಮ ಕೂದಲನ್ನು ಬಾಚಿಕೊಳ್ಳಿ", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങളുടെ മുടി ചീകുക", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "अपने बाल कंघी करो", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_de0e3fe56a26",
+      "en": "you can do it",
+      "translations": {
+        "ta": { "text": "உங்களால் செய்ய முடியும்", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీరు అది చేయగలరు", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನೀವು ಅದನ್ನು ಮಾಡಬಹುದು", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾക്ക് അത് ചെയ്യാൻ കഴിയും", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "आप यह कर सकते हैं", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    },
+    {
+      "phrase_id": "phrase_22797db4a5bb",
+      "en": "why are you angry",
+      "translations": {
+        "ta": { "text": "நீங்கள் ஏன் கோபமாக இருக்கிறீர்கள்?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "te": { "text": "మీరు ఎందుకు కోపంగా ఉన్నారు?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "kn": { "text": "ನೀವು ಏಕೆ ಕೋಪಗೊಂಡಿದ್ದೀರಿ?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "ml": { "text": "നിങ്ങൾ എന്തിനാണ് ദേഷ്യപ്പെടുന്നത്?", "review_status": "pending_bilingual_review", "reviewed_by": null },
+        "hi": { "text": "आप गुस्सा क्यों हैं?", "review_status": "pending_bilingual_review", "reviewed_by": null }
+      }
+    }
+  ]
+}

@@ -2,10 +2,22 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
 import SampleDataBadge from '../components/ui/SampleDataBadge';
+import AvatarViewer from '../components/AvatarViewer';
 import { API_BASE_URL } from '../services/api';
 import { getModelsStatus, getPilotPhrases, processText } from '../services/textService';
 import { recognizeSign } from '../services/signService';
-import { transcribeVoice } from '../services/voiceService';
+import { synthesizeSpeech, transcribeVoice } from '../services/voiceService';
+import { getAvatarPhrasePlan, getAvatarTestPlan } from '../services/avatarService';
+import { encodeWavBlob, mergeFloat32Chunks } from '../utils/audioWavRecorder';
+
+const FALLBACK_LANGUAGES = [
+  { code: 'en', name: 'English', native_label: 'English', speech_locale: 'en-IN' },
+  { code: 'ta', name: 'Tamil', native_label: 'தமிழ்', speech_locale: 'ta-IN' },
+  { code: 'te', name: 'Telugu', native_label: 'తెలుగు', speech_locale: 'te-IN' },
+  { code: 'kn', name: 'Kannada', native_label: 'ಕನ್ನಡ', speech_locale: 'kn-IN' },
+  { code: 'ml', name: 'Malayalam', native_label: 'മലയാളം', speech_locale: 'ml-IN' },
+  { code: 'hi', name: 'Hindi', native_label: 'हिन्दी', speech_locale: 'hi-IN' },
+];
 
 function formatSeconds(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -51,6 +63,11 @@ export default function TranslationHubPage() {
   const [videoDuration, setVideoDuration] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
 
+  // Phase 5A multilingual text & confirmation state
+  const [sourceLanguage, setSourceLanguage] = useState('en');
+  const [targetLanguage, setTargetLanguage] = useState('en');
+  const [confirmationPrompt, setConfirmationPrompt] = useState(null);
+
   // Phase 4E camera capture & model prediction state
   const [cameraActive, setCameraActive] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -64,6 +81,24 @@ export default function TranslationHubPage() {
     error: '',
   });
 
+  // Phase 5B voice & speech synthesis state
+  const [isMicRecording, setIsMicRecording] = useState(false);
+  const [micStatusText, setMicStatusText] = useState('');
+  const [voiceResult, setVoiceResult] = useState(null);
+  const [editableTranscript, setEditableTranscript] = useState('');
+  const [browserVoices, setBrowserVoices] = useState([]);
+  const [lastSpoken, setLastSpoken] = useState({ text: '', lang: 'en' });
+
+  // Phase 6A 3D Avatar state (kept separate from human reference video & test animation)
+  const [visualMode, setVisualMode] = useState('video'); // 'video' | 'avatar'
+  const [avatarPlan, setAvatarPlan] = useState(null);
+  const [avatarPlaying, setAvatarPlaying] = useState(false);
+  const [avatarSpeed, setAvatarSpeed] = useState(1);
+  const [avatarReplayKey, setAvatarReplayKey] = useState(0);
+  const [avatarProgress, setAvatarProgress] = useState({ seconds: 0, total: 0, clipName: null });
+  const [avatarError, setAvatarError] = useState('');
+  const [avatarNotice, setAvatarNotice] = useState(null);
+
   const fileInputRef = useRef(null);
   const audioInputRef = useRef(null);
   const videoRef = useRef(null);
@@ -71,6 +106,11 @@ export default function TranslationHubPage() {
   const mediaStreamRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
+  const micStreamRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const audioProcRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const serverAudioRef = useRef(null);
   const activeControllerRef = useRef(null);
   const requestSeqRef = useRef(0);
 
@@ -84,7 +124,59 @@ export default function TranslationHubPage() {
     setIsVideoPlaying(false);
     setVideoTime(0);
     setVideoDuration(0);
+    setAvatarError('');
+    setAvatarNotice(null);
   }, []);
+
+  const loadAvatarTestSequence = useCallback(async () => {
+    setVisualMode('avatar');
+    setAvatarError('');
+    setAvatarNotice(null);
+    try {
+      const plan = await getAvatarTestPlan({ getAccessTokenSilently: tokenGetter });
+      setAvatarPlan(plan);
+      setAvatarPlaying(true);
+      setAvatarReplayKey((k) => k + 1);
+      setAvatarProgress({ seconds: 0, total: 6, clipName: plan?.clips?.[0]?.name || 'arm-check' });
+    } catch (err) {
+      setAvatarPlan(null);
+      setAvatarPlaying(false);
+      setAvatarError(err?.message || 'Unable to load the 3D animation test sequence.');
+    }
+  }, [tokenGetter]);
+
+  const requestAvatarForActivePhrase = useCallback(
+    async (textValue, langCode = 'en', phraseId = null) => {
+      setVisualMode('avatar');
+      setAvatarError('');
+      setAvatarNotice(null);
+      const clean = (textValue || '').trim();
+      if (!clean) {
+        setAvatarPlan(null);
+        setAvatarPlaying(false);
+        return;
+      }
+      try {
+        const plan = await getAvatarPhrasePlan(
+          { text: clean, language: langCode, phraseId },
+          { getAccessTokenSilently: tokenGetter }
+        );
+        setAvatarPlan(plan);
+        setAvatarPlaying(true);
+        setAvatarReplayKey((k) => k + 1);
+      } catch (err) {
+        setAvatarPlan(null);
+        setAvatarPlaying(false);
+        setAvatarNotice({
+          message:
+            err?.message ||
+            'No linguistically reviewed 3D ISL animation exists for this phrase yet.',
+          hasReferenceVideo: Boolean(referenceMedia),
+        });
+      }
+    },
+    [tokenGetter, referenceMedia]
+  );
 
   const stopCameraAndRecorder = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -109,6 +201,43 @@ export default function TranslationHubPage() {
     setCameraActive(false);
   }, []);
 
+  const stopMicCapture = useCallback(() => {
+    if (audioProcRef.current) {
+      try {
+        audioProcRef.current.disconnect();
+        audioProcRef.current.onaudioprocess = null;
+      } catch {
+        // Ignore cleanup errors
+      }
+      audioProcRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close();
+      } catch {
+        // Ignore cleanup errors
+      }
+      audioCtxRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((track) => track.stop());
+      micStreamRef.current = null;
+    }
+    audioChunksRef.current = [];
+    setIsMicRecording(false);
+  }, []);
+
+  const stopSpeechPlayback = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (serverAudioRef.current) {
+      serverAudioRef.current.pause();
+      serverAudioRef.current = null;
+    }
+    setSpeechSpeaking(false);
+  }, []);
+
   const cancelInFlightRequest = useCallback(() => {
     requestSeqRef.current += 1;
     if (activeControllerRef.current) {
@@ -131,15 +260,39 @@ export default function TranslationHubPage() {
     cancelInFlightRequest();
     clearReferenceMedia();
     stopCameraAndRecorder();
+    stopMicCapture();
+    stopSpeechPlayback();
     setSignPrediction(null);
+    setVoiceResult(null);
+    setEditableTranscript('');
+    setMicStatusText('');
+    setConfirmationPrompt(null);
     setCameraStatusText('');
     setErrorMessage('');
     setWarnings([]);
     return () => {
       cancelInFlightRequest();
       stopCameraAndRecorder();
+      stopMicCapture();
+      stopSpeechPlayback();
     };
-  }, [mode, cancelInFlightRequest, clearReferenceMedia, stopCameraAndRecorder]);
+  }, [mode, cancelInFlightRequest, clearReferenceMedia, stopCameraAndRecorder, stopMicCapture, stopSpeechPlayback]);
+
+  // Detect browser speechSynthesis voices at runtime
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return undefined;
+    }
+    const refreshVoices = () => {
+      const list = window.speechSynthesis.getVoices() || [];
+      setBrowserVoices(list);
+    };
+    refreshVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+    };
+  }, []);
 
   // Attach active MediaStream to preview video element once mounted
   useEffect(() => {
@@ -186,25 +339,88 @@ export default function TranslationHubPage() {
     }
   }, [playbackSpeed, referenceMedia]);
 
-  // Browser speechSynthesis (PRD FR-06)
-  const speakText = useCallback((textValue) => {
-    const textToSpeak = (textValue || '').trim();
-    if (!textToSpeak) {
-      setErrorMessage('Enter or process text before using speech synthesis.');
-      return;
-    }
-    if (!('speechSynthesis' in window)) {
-      setErrorMessage('Browser speechSynthesis is not supported in this browser, and server TTS is unavailable.');
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = 'en-IN';
-    utterance.onstart = () => setSpeechSpeaking(true);
-    utterance.onend = () => setSpeechSpeaking(false);
-    utterance.onerror = () => setSpeechSpeaking(false);
-    window.speechSynthesis.speak(utterance);
-  }, []);
+  const findMatchingBrowserVoice = useCallback(
+    (langCode) => {
+      if (!browserVoices.length) return null;
+      const base = (langCode || 'en').toLowerCase().split('-')[0];
+      return (
+        browserVoices.find((v) => v.lang?.toLowerCase().startsWith(`${base}-in`)) ||
+        browserVoices.find((v) => v.lang?.toLowerCase() === base || v.lang?.toLowerCase().startsWith(`${base}-`)) ||
+        null
+      );
+    },
+    [browserVoices]
+  );
+
+  // Speech Output: server TTS adapter if configured, else matching browser voice (never speak regional text with English-only voice)
+  const speakText = useCallback(
+    async (textValue, langCode = 'en') => {
+      const textToSpeak = (textValue || '').trim();
+      if (!textToSpeak) {
+        setErrorMessage('Enter or process text before using speech synthesis.');
+        return;
+      }
+
+      stopSpeechPlayback();
+      setLastSpoken({ text: textToSpeak, lang: langCode });
+
+      const serverTtsAvailable = Boolean(statusState.models?.tts_details?.server_available);
+      if (serverTtsAvailable) {
+        try {
+          const wavBlob = await synthesizeSpeech(
+            { text: textToSpeak, language: langCode },
+            { getAccessTokenSilently: tokenGetter }
+          );
+          const audioUrl = URL.createObjectURL(wavBlob);
+          const audio = new Audio(audioUrl);
+          serverAudioRef.current = audio;
+          audio.onplay = () => setSpeechSpeaking(true);
+          audio.onended = () => {
+            setSpeechSpeaking(false);
+            URL.revokeObjectURL(audioUrl);
+          };
+          audio.onerror = () => {
+            setSpeechSpeaking(false);
+            URL.revokeObjectURL(audioUrl);
+          };
+          await audio.play();
+          return;
+        } catch (err) {
+          setErrorMessage(err.message || 'Server TTS failed.');
+          return;
+        }
+      }
+
+      if (!('speechSynthesis' in window)) {
+        setErrorMessage('Browser speechSynthesis is unsupported and server TTS is unavailable.');
+        return;
+      }
+
+      const matchedVoice = findMatchingBrowserVoice(langCode);
+      const baseLang = (langCode || 'en').toLowerCase().split('-')[0];
+      if (!matchedVoice && baseLang !== 'en') {
+        setErrorMessage(
+          `No matching browser voice installed for "${langCode}" and server TTS is unavailable. ` +
+            'Regional text is not spoken with an English-only voice.'
+        );
+        return;
+      }
+
+      const langObj = (statusState.models?.supported_languages || FALLBACK_LANGUAGES).find(
+        (l) => l.code === langCode
+      );
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      utterance.lang = matchedVoice?.lang || langObj?.speech_locale || 'en-IN';
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+      utterance.onstart = () => setSpeechSpeaking(true);
+      utterance.onend = () => setSpeechSpeaking(false);
+      utterance.onerror = () => setSpeechSpeaking(false);
+      window.speechSynthesis.speak(utterance);
+    },
+    [statusState.models, stopSpeechPlayback, findMatchingBrowserVoice, tokenGetter]
+  );
 
   const submitSignMedia = useCallback(
     async (fileOrBlob, filename) => {
@@ -222,6 +438,7 @@ export default function TranslationHubPage() {
       try {
         const result = await recognizeSign(fileOrBlob, {
           filename,
+          targetLanguage,
           signal: controller.signal,
           getAccessTokenSilently: tokenGetter,
         });
@@ -231,7 +448,7 @@ export default function TranslationHubPage() {
         setSignPrediction(result);
         if (result.status === 'recognized' && result.english_caption) {
           // Only promote supported recognized predictions to text output; never auto-speak/avatar uncertain results
-          setOutputText(result.english_caption);
+          setOutputText(result.localized_caption || result.english_caption);
           setOutputMeta({
             authMode: result.auth_mode,
             requestedAction: 'sign-to-text',
@@ -254,7 +471,7 @@ export default function TranslationHubPage() {
         }
       }
     },
-    [cancelInFlightRequest, clearReferenceMedia, tokenGetter]
+    [cancelInFlightRequest, clearReferenceMedia, targetLanguage, tokenGetter]
   );
 
   const handleStartCamera = async () => {
@@ -336,8 +553,13 @@ export default function TranslationHubPage() {
     }
   };
 
-  const handleTextSubmit = async (overrideText = null) => {
+  const handleTextSubmit = async (
+    overrideText = null,
+    confirmedEnglish = null,
+    overrideAction = null
+  ) => {
     const textToSend = typeof overrideText === 'string' ? overrideText : inputText;
+    const actionToRun = overrideAction || (mode === 'text-to-sign' ? 'text-to-sign' : 'text-to-speech');
     cancelInFlightRequest();
     clearReferenceMedia();
 
@@ -346,6 +568,7 @@ export default function TranslationHubPage() {
     activeControllerRef.current = controller;
 
     setIsSubmitting(true);
+    setConfirmationPrompt(null);
     setErrorMessage('');
     setWarnings([]);
     setOutputText('');
@@ -355,8 +578,10 @@ export default function TranslationHubPage() {
       const result = await processText(
         {
           text: textToSend,
-          sourceLanguage: 'en',
-          requestedAction: mode === 'text-to-sign' ? 'text-to-sign' : 'text-to-speech',
+          sourceLanguage,
+          targetLanguage: actionToRun === 'text-to-sign' ? 'en' : targetLanguage,
+          requestedAction: actionToRun,
+          confirmedEnglish,
         },
         {
           signal: controller.signal,
@@ -366,16 +591,31 @@ export default function TranslationHubPage() {
 
       if (seq !== requestSeqRef.current) return;
 
-      setOutputText(result.processed_text);
+      const displayOut =
+        actionToRun === 'text-to-speech' && result.translated_output
+          ? result.translated_output
+          : result.english_intermediate || result.processed_text;
+      setOutputText(displayOut);
       setOutputMeta({
         authMode: result.auth_mode,
         requestedAction: result.requested_action,
         requestId: result.request_id,
         matchType: result.match_type,
+        translationSource: result.translation_source,
+        reviewStatus: result.review_status,
       });
       setWarnings(result.warnings || []);
 
-      if (mode === 'text-to-sign' && result.matched_phrase && result.media_url) {
+      if (actionToRun === 'text-to-sign' && result.confirmation_required && result.english_intermediate) {
+        setConfirmationPrompt({
+          originalText: result.original_text,
+          englishIntermediate: result.english_intermediate,
+          translationSource: result.translation_source,
+          reviewStatus: result.review_status,
+        });
+      }
+
+      if (actionToRun === 'text-to-sign' && result.matched_phrase && result.media_url) {
         setReferenceMedia({
           phraseId: result.phrase_id,
           clipId: result.clip_id,
@@ -388,8 +628,8 @@ export default function TranslationHubPage() {
         });
       }
 
-      if (mode === 'text-to-speech') {
-        speakText(result.processed_text);
+      if (actionToRun === 'text-to-speech' && displayOut) {
+        speakText(displayOut, targetLanguage);
       }
     } catch (err) {
       if (seq !== requestSeqRef.current || err.isCancelled) return;
@@ -412,37 +652,127 @@ export default function TranslationHubPage() {
     await submitSignMedia(file, file.name);
   };
 
+  const submitVoiceAudio = useCallback(
+    async (audioFileOrBlob, filename) => {
+      cancelInFlightRequest();
+      clearReferenceMedia();
+      const seq = requestSeqRef.current;
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+
+      setIsSubmitting(true);
+      setVoiceResult(null);
+      setErrorMessage('');
+      setWarnings([]);
+
+      try {
+        const result = await transcribeVoice(audioFileOrBlob, {
+          filename,
+          language: sourceLanguage,
+          signal: controller.signal,
+          getAccessTokenSilently: tokenGetter,
+        });
+        if (seq !== requestSeqRef.current) return;
+        setVoiceResult(result);
+        setEditableTranscript(result.transcript || '');
+        if (result.status === 'transcribed' && result.transcript) {
+          setOutputText(result.transcript);
+          setOutputMeta({
+            authMode: result.auth_mode,
+            requestedAction: 'speech-to-text',
+            requestId: result.request_id,
+          });
+        } else {
+          setOutputText('');
+          setOutputMeta(null);
+        }
+      } catch (err) {
+        if (seq !== requestSeqRef.current || err.isCancelled) return;
+        setVoiceResult(null);
+        setErrorMessage(err.message || 'Speech-to-text (ASR) request failed.');
+      } finally {
+        if (seq === requestSeqRef.current) {
+          activeControllerRef.current = null;
+          setIsSubmitting(false);
+          setMicStatusText('');
+        }
+      }
+    },
+    [cancelInFlightRequest, clearReferenceMedia, sourceLanguage, tokenGetter]
+  );
+
+  const handleStartMicrophone = async () => {
+    setErrorMessage('');
+    setMicStatusText('');
+    setVoiceResult(null);
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      setErrorMessage('Microphone capture (getUserMedia) is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      micStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      audioProcRef.current = processor;
+      audioChunksRef.current = [];
+
+      processor.onaudioprocess = (ev) => {
+        const channelData = ev.inputBuffer.getChannelData(0);
+        audioChunksRef.current.push(new Float32Array(channelData));
+      };
+
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      setIsMicRecording(true);
+      setMicStatusText('Listening... Speak clearly, then click "Stop & Transcribe".');
+    } catch (err) {
+      stopMicCapture();
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setErrorMessage('Microphone permission denied. Allow microphone access or upload an audio file.');
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        setErrorMessage('No microphone device found. Connect a microphone or upload an audio file.');
+      } else {
+        setErrorMessage(err?.message || 'Unable to access microphone.');
+      }
+    }
+  };
+
+  const handleStopAndTranscribeMic = async () => {
+    const chunks = audioChunksRef.current.slice();
+    const sampleRate = audioCtxRef.current?.sampleRate || 44100;
+    stopMicCapture();
+    if (!chunks.length) {
+      setErrorMessage('No audio samples captured. Please try recording again.');
+      return;
+    }
+    const merged = mergeFloat32Chunks(chunks);
+    const wavBlob = encodeWavBlob(merged, sampleRate);
+    setMicStatusText('Uploading WAV recording for transcription...');
+    await submitVoiceAudio(wavBlob, 'mic-recording.wav');
+  };
+
   const handleVoiceFileUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    await submitVoiceAudio(file, file.name);
+  };
 
-    cancelInFlightRequest();
-    clearReferenceMedia();
-    const seq = requestSeqRef.current;
-    const controller = new AbortController();
-    activeControllerRef.current = controller;
-
-    setIsSubmitting(true);
-    setErrorMessage('');
-    setWarnings([]);
-
-    try {
-      const result = await transcribeVoice(file, {
-        signal: controller.signal,
-        getAccessTokenSilently: tokenGetter,
-      });
-      if (seq !== requestSeqRef.current) return;
-      setOutputText(result?.text || '');
-    } catch (err) {
-      if (seq !== requestSeqRef.current || err.isCancelled) return;
-      setErrorMessage(err.message || 'Speech-to-text (ASR) service is currently unavailable.');
-    } finally {
-      if (seq === requestSeqRef.current) {
-        activeControllerRef.current = null;
-        setIsSubmitting(false);
-      }
-      e.target.value = '';
+  const handleConfirmTranscriptAction = async (targetAction) => {
+    if (!editableTranscript.trim()) {
+      setErrorMessage('Transcript cannot be blank. Edit or record speech first.');
+      return;
     }
+    setInputText(editableTranscript);
+    if (targetAction === 'text-to-sign') {
+      setMode('text-to-sign');
+    }
+    await handleTextSubmit(editableTranscript, null, targetAction);
   };
 
   const handleTogglePlay = async () => {
@@ -481,6 +811,12 @@ export default function TranslationHubPage() {
 
   const recognitionAvailable = Boolean(statusState.models?.recognition?.available);
   const asrAvailable = Boolean(statusState.models?.asr?.available);
+  const languagesList = statusState.models?.supported_languages?.length
+    ? statusState.models.supported_languages
+    : FALLBACK_LANGUAGES;
+  const translationDirections = statusState.models?.translation_directions || {};
+  const indicEnReady = Boolean(translationDirections['indic-en']?.available);
+  const enIndicReady = Boolean(translationDirections['en-indic']?.available);
 
   const statusPill = (() => {
     if (statusState.loading) {
@@ -636,10 +972,31 @@ export default function TranslationHubPage() {
                       <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">
                         {recognitionAvailable ? 'Record or Upload ISL Sign Video' : 'ISL Sign Recognition Unavailable'}
                       </h2>
-                      <p className="font-body-md text-body-md text-on-surface-variant max-w-md mb-space-lg">
+                      <p className="font-body-md text-body-md text-on-surface-variant max-w-md mb-space-md">
                         {statusState.models?.recognition?.message ||
                           'Closed-set 10-phrase pilot recognition. Start camera explicitly or upload a trimmed MP4/MOV/AVI/WEBM clip.'}
                       </p>
+                      <div className="flex items-center justify-center gap-2 mb-space-lg">
+                        <label htmlFor="signTargetLang" className="font-label-sm text-label-sm text-on-surface-variant">
+                          Caption Language:
+                        </label>
+                        <select
+                          id="signTargetLang"
+                          value={targetLanguage}
+                          onChange={(e) => {
+                            setTargetLanguage(e.target.value);
+                            setSignPrediction(null);
+                            setOutputText('');
+                          }}
+                          className="rounded-lg border border-surface-container-high bg-surface px-2.5 py-1 text-label-md text-on-surface"
+                        >
+                          {languagesList.map((lang) => (
+                            <option key={lang.code} value={lang.code}>
+                              {lang.native_label} ({lang.name})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </>
                   )}
 
@@ -720,59 +1077,212 @@ export default function TranslationHubPage() {
               )}
 
               {mode === 'speech-to-text' && (
-                <>
-                  <div className="w-20 h-20 rounded-2xl bg-surface-container-low flex items-center justify-center text-[#059669] shadow-sm mb-space-lg">
-                    <span className="material-symbols-outlined text-[42px]">mic</span>
+                <div className="w-full flex flex-col items-center">
+                  <div className="w-16 h-16 rounded-2xl bg-surface-container-low flex items-center justify-center text-[#059669] shadow-sm mb-space-md">
+                    <span className="material-symbols-outlined text-[36px]">mic</span>
                   </div>
                   <h2 className="font-headline-md text-headline-md text-on-surface mb-space-xs font-bold">
                     Speech Recognition {asrAvailable ? 'Ready' : 'Unavailable'}
                   </h2>
-                  <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mb-space-xl">
+                  <p className="font-body-sm text-body-sm text-on-surface-variant max-w-md mb-space-md">
                     {statusState.models?.asr?.message ||
-                      'Live speech-to-text (ASR) provider is not yet configured. Audio uploads will report service availability.'}
+                      'Record from microphone or upload WAV/FLAC/OGG audio. Transcripts stay in the original language for confirmation.'}
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-space-md w-full">
-                    <button
-                      className="flex items-center gap-space-sm bg-surface-container text-on-surface-variant font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg cursor-not-allowed opacity-75"
-                      type="button"
-                      disabled={!asrAvailable}
-                      title="Live microphone ASR is not yet available"
+
+                  <div className="flex items-center justify-center gap-2 mb-space-md">
+                    <label htmlFor="voiceSourceLang" className="font-label-sm text-label-sm text-on-surface-variant">
+                      Spoken Language:
+                    </label>
+                    <select
+                      id="voiceSourceLang"
+                      value={sourceLanguage}
+                      onChange={(e) => {
+                        setSourceLanguage(e.target.value);
+                        setVoiceResult(null);
+                        setEditableTranscript('');
+                        setErrorMessage('');
+                      }}
+                      className="rounded-lg border border-surface-container-high bg-surface px-2.5 py-1 text-label-md text-on-surface"
                     >
-                      <span className="material-symbols-outlined text-[20px]">mic_off</span>
-                      <span>Live ASR Unavailable</span>
-                    </button>
+                      {languagesList.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.native_label} ({lang.name})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-space-sm w-full">
+                    {!isMicRecording ? (
+                      <button
+                        className="flex items-center gap-space-sm bg-primary-container hover:bg-primary text-on-primary font-headline-sm text-headline-sm px-space-lg py-2.5 rounded-lg shadow-sm transition-all disabled:opacity-60"
+                        type="button"
+                        disabled={!asrAvailable || isSubmitting}
+                        onClick={handleStartMicrophone}
+                      >
+                        <span className="material-symbols-outlined text-[20px]">mic</span>
+                        <span>Start Microphone</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          className="flex items-center gap-space-sm bg-error hover:bg-error/90 text-on-error font-headline-sm text-headline-sm px-space-lg py-2.5 rounded-lg shadow-sm transition-all"
+                          type="button"
+                          onClick={handleStopAndTranscribeMic}
+                        >
+                          <span className="material-symbols-outlined text-[20px]">stop_circle</span>
+                          <span>Stop &amp; Transcribe</span>
+                        </button>
+                        <button
+                          className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-md py-2.5 rounded-lg transition-all"
+                          type="button"
+                          onClick={stopMicCapture}
+                        >
+                          <span>Cancel Mic</span>
+                        </button>
+                      </>
+                    )}
 
                     <button
-                      className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-lg py-3 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-60"
+                      className="flex items-center gap-space-sm bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-space-lg py-2.5 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-60"
                       type="button"
-                      disabled={isSubmitting}
+                      disabled={!asrAvailable || isSubmitting || isMicRecording}
                       onClick={() => audioInputRef.current?.click()}
                     >
                       <span className="material-symbols-outlined text-[20px] text-primary">upload_file</span>
-                      <span>{isSubmitting ? 'Checking...' : 'Test Audio Upload'}</span>
+                      <span>{isSubmitting ? 'Transcribing...' : 'Upload Audio'}</span>
                     </button>
+
+                    {isSubmitting && (
+                      <button
+                        className="flex items-center gap-space-sm bg-error/10 hover:bg-error/20 text-error font-headline-sm text-headline-sm px-space-md py-2.5 rounded-lg transition-all"
+                        type="button"
+                        onClick={cancelInFlightRequest}
+                      >
+                        <span>Cancel</span>
+                      </button>
+                    )}
+
                     <input
                       ref={audioInputRef}
                       type="file"
-                      accept="audio/*"
+                      accept="audio/wav,audio/flac,audio/ogg,audio/*"
                       className="hidden"
                       onChange={handleVoiceFileUpload}
                     />
                   </div>
-                </>
+
+                  {micStatusText && (
+                    <p className="mt-2 font-body-sm text-body-sm text-on-surface-variant">{micStatusText}</p>
+                  )}
+
+                  {voiceResult && (
+                    <div className="mt-4 w-full text-left rounded-xl border border-surface-container-high bg-surface p-space-md">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <span className="font-label-md text-label-md font-semibold text-on-surface">
+                          Editable Transcript ({voiceResult.language} • {voiceResult.status})
+                        </span>
+                        {voiceResult.timing && (
+                          <span className="font-label-sm text-label-sm text-outline">
+                            Model: {voiceResult.timing.model_inference_ms} ms • Total: {voiceResult.timing.end_to_end_ms} ms
+                          </span>
+                        )}
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={editableTranscript}
+                        onChange={(e) => setEditableTranscript(e.target.value)}
+                        placeholder="Review or edit transcript in original language..."
+                        className="w-full p-2.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-on-surface text-body-md outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                      <div className="flex flex-wrap justify-end gap-2 mt-2.5">
+                        <button
+                          type="button"
+                          disabled={!editableTranscript.trim() || isSubmitting}
+                          onClick={() => handleConfirmTranscriptAction('text-to-speech')}
+                          className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md font-semibold disabled:opacity-50"
+                        >
+                          Confirm &amp; Speak
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editableTranscript.trim() || isSubmitting}
+                          onClick={() => handleConfirmTranscriptAction('text-to-sign')}
+                          className="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md font-semibold disabled:opacity-50"
+                        >
+                          Confirm &amp; Show ISL
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               {(mode === 'text-to-speech' || mode === 'text-to-sign') && (
                 <div className="w-full text-left">
-                  <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-primary text-[20px]">edit_note</span>
                       <label htmlFor="textInput" className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                        Enter English Text (PRD FR-01)
+                        Enter Text (PRD FR-01)
                       </label>
                     </div>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      {inputText.length}/2000
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Input language"
+                        value={sourceLanguage}
+                        onChange={(e) => {
+                          setSourceLanguage(e.target.value);
+                          clearReferenceMedia();
+                          setConfirmationPrompt(null);
+                          setOutputText('');
+                          setErrorMessage('');
+                          setWarnings([]);
+                        }}
+                        className="rounded-lg border border-surface-container-high bg-surface px-2 py-1 text-label-md text-on-surface"
+                      >
+                        {languagesList.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.native_label} ({lang.name})
+                          </option>
+                        ))}
+                      </select>
+                      {mode === 'text-to-speech' && (
+                        <select
+                          aria-label="Output language"
+                          value={targetLanguage}
+                          onChange={(e) => {
+                            setTargetLanguage(e.target.value);
+                            setOutputText('');
+                            setErrorMessage('');
+                            setWarnings([]);
+                          }}
+                          className="rounded-lg border border-surface-container-high bg-surface px-2 py-1 text-label-md text-on-surface"
+                        >
+                          {languagesList.map((lang) => (
+                            <option key={lang.code} value={lang.code}>
+                              Out: {lang.native_label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">
+                        {inputText.length}/2000
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mb-2 text-label-sm text-on-surface-variant flex flex-wrap gap-2">
+                    <span>
+                      IndicTrans2 ({sourceLanguage === 'en' ? 'en-indic' : 'indic-en'}):{' '}
+                      <strong>
+                        {sourceLanguage === 'en'
+                          ? enIndicReady
+                            ? 'Ready'
+                            : 'Unavailable (Phrase table fallback)'
+                          : indicEnReady
+                          ? 'Ready'
+                          : 'Unavailable (Phrase table fallback)'}
+                      </strong>
                     </span>
                   </div>
                   <textarea
@@ -783,16 +1293,35 @@ export default function TranslationHubPage() {
                     onChange={(e) => {
                       setInputText(e.target.value);
                       clearReferenceMedia();
+                      setConfirmationPrompt(null);
                       setErrorMessage('');
                       setWarnings([]);
                     }}
                     placeholder={
                       mode === 'text-to-sign'
-                        ? 'Type a pilot English phrase (e.g., help me, do not hurt me)...'
-                        : 'Type English text (e.g., I do not need 2 tickets?) to validate and speak...'
+                        ? 'Type a phrase in English, தமிழ், తెలుగు, ಕನ್ನಡ, മലയാളം, or हिन्दी...'
+                        : 'Type text (e.g., I do not need 2 tickets?) to validate and speak...'
                     }
                     className="w-full p-space-md rounded-xl border border-surface-container-high bg-surface text-on-surface text-body-md outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
                   />
+
+                  {confirmationPrompt && (
+                    <div className="mt-3 rounded-xl border border-primary/40 bg-primary-fixed/20 p-space-md text-body-sm">
+                      <p className="font-semibold text-on-surface mb-1">
+                        Confirm English Meaning ({confirmationPrompt.translationSource} • {confirmationPrompt.reviewStatus})
+                      </p>
+                      <p className="text-on-surface-variant mb-2">
+                        Intermediate English: &ldquo;{confirmationPrompt.englishIntermediate}&rdquo;
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleTextSubmit(null, confirmationPrompt.englishIntermediate)}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md font-semibold"
+                      >
+                        Confirm Meaning &amp; Show ISL
+                      </button>
+                    </div>
+                  )}
 
                   {mode === 'text-to-sign' && pilotPhrases.length > 0 && (
                     <div className="mt-3">
@@ -907,7 +1436,7 @@ export default function TranslationHubPage() {
                             : ''
                           : outputText || inputText;
                       if (speakable) {
-                        speakText(speakable);
+                        speakText(speakable, mode === 'text-to-speech' || mode === 'sign-to-text' ? targetLanguage : 'en');
                       }
                     }}
                   >
@@ -918,7 +1447,7 @@ export default function TranslationHubPage() {
               </div>
 
               {/* Output Transcription Dialogue Banner */}
-              <div className="bg-surface-container-low rounded-lg p-space-md flex items-center justify-between shadow-sm mb-space-lg transition-colors border border-surface-container-high/30">
+              <div className="bg-surface-container-low rounded-lg p-space-md flex items-center justify-between shadow-sm mb-space-sm transition-colors border border-surface-container-high/30">
                 <div className="flex items-center gap-space-md min-w-0 pr-2">
                   <div className="w-8 h-8 rounded-lg bg-surface-container-lowest flex items-center justify-center text-primary-container shadow-sm shrink-0">
                     <span className="material-symbols-outlined text-[18px]">translate</span>
@@ -927,21 +1456,60 @@ export default function TranslationHubPage() {
                     {outputText ||
                       (mode === 'sign-to-text'
                         ? 'No supported model prediction yet. Upload or record one of the 10 pilot phrases.'
-                        : 'No processed output yet. Submit English text to see the backend response.')}
+                        : 'No processed output yet. Submit text or speech to see the backend response.')}
                   </p>
                 </div>
-                <button
-                  disabled={mode === 'sign-to-text' && signPrediction?.status !== 'recognized'}
-                  className={`w-9 h-9 rounded-lg bg-surface-container-lowest hover:bg-primary-container hover:text-on-primary text-primary flex items-center justify-center transition-all shadow-sm shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
-                    speechSpeaking ? 'scale-110 bg-primary-container text-on-primary' : ''
-                  }`}
-                  type="button"
-                  onClick={() => speakText(outputText || inputText)}
-                  title="Pronounce supported output via browser speechSynthesis"
-                  aria-label="Pronounce output"
-                >
-                  <span className="material-symbols-outlined text-[20px]">volume_up</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    disabled={mode === 'sign-to-text' && signPrediction?.status !== 'recognized'}
+                    className={`w-9 h-9 rounded-lg bg-surface-container-lowest hover:bg-primary-container hover:text-on-primary text-primary flex items-center justify-center transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${
+                      speechSpeaking ? 'scale-105 bg-primary-container text-on-primary' : ''
+                    }`}
+                    type="button"
+                    onClick={() =>
+                      speakText(
+                        outputText || inputText,
+                        mode === 'text-to-speech' || mode === 'sign-to-text' ? targetLanguage : sourceLanguage
+                      )
+                    }
+                    title="Speak / Replay output"
+                    aria-label="Speak or replay output"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">
+                      {lastSpoken.text ? 'replay' : 'volume_up'}
+                    </span>
+                  </button>
+                  {speechSpeaking && (
+                    <button
+                      type="button"
+                      onClick={stopSpeechPlayback}
+                      title="Stop speech playback"
+                      aria-label="Stop speech playback"
+                      className="w-9 h-9 rounded-lg bg-error/15 text-error hover:bg-error/25 flex items-center justify-center transition-all shadow-sm"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">stop</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {/* Separate Browser & Server TTS Readiness */}
+              <div className="mb-space-md text-label-sm text-on-surface-variant flex flex-wrap justify-between gap-2 px-1">
+                <span>
+                  Browser Voice ({targetLanguage}):{' '}
+                  <strong>
+                    {findMatchingBrowserVoice(targetLanguage)
+                      ? findMatchingBrowserVoice(targetLanguage).name
+                      : targetLanguage === 'en'
+                      ? 'Default browser voice'
+                      : 'Unavailable'}
+                  </strong>
+                </span>
+                <span>
+                  Server TTS:{' '}
+                  <strong>
+                    {statusState.models?.tts_details?.server_available ? 'Ready' : 'Unavailable (503)'}
+                  </strong>
+                </span>
               </div>
             </div>
 
@@ -973,12 +1541,19 @@ export default function TranslationHubPage() {
                       <div className="rounded-lg bg-surface-container-lowest p-3 border border-surface-container-high/50 text-body-sm">
                         <div className="flex flex-wrap justify-between gap-2">
                           <span className="font-semibold text-on-surface">
-                            Phrase: &ldquo;{signPrediction.english_caption}&rdquo;
+                            Phrase: &ldquo;{signPrediction.localized_caption || signPrediction.english_caption}&rdquo;
                           </span>
                           <span className="text-on-surface-variant">
                             Score (uncalibrated): {signPrediction.raw_softmax_score}
                           </span>
                         </div>
+                        {signPrediction.localized_caption &&
+                          signPrediction.localized_caption !== signPrediction.english_caption && (
+                            <div className="text-label-sm text-on-surface-variant mt-1">
+                              English: &ldquo;{signPrediction.english_caption}&rdquo; ({signPrediction.caption_source} •{' '}
+                              {signPrediction.caption_review_status})
+                            </div>
+                          )}
                         <div className="text-label-sm text-outline mt-1">
                           {signPrediction.phrase_id} • {signPrediction.model_version}
                         </div>
@@ -1022,8 +1597,202 @@ export default function TranslationHubPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex-1 flex flex-col justify-between bg-surface-container rounded-xl overflow-hidden relative shadow-sm min-h-[280px] border border-surface-container-high/30">
-                {referenceMedia ? (
+              <div className="flex-1 flex flex-col justify-between bg-surface-container rounded-xl overflow-hidden relative shadow-sm min-h-[320px] border border-surface-container-high/30">
+                {/* Output View Switcher: Human Reference Video vs 3D Avatar */}
+                <div className="px-space-md py-2 bg-surface-container-lowest border-b border-surface-container-high/40 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 bg-surface-container-low p-0.5 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setVisualMode('video')}
+                      className={`px-3 py-1 rounded-md text-label-md font-semibold transition ${
+                        visualMode === 'video'
+                          ? 'bg-primary text-on-primary shadow-sm'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Reference Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisualMode('avatar');
+                        if (!avatarPlan && (outputText || inputText)) {
+                          requestAvatarForActivePhrase(
+                            outputText || inputText,
+                            targetLanguage,
+                            referenceMedia?.phraseId || null
+                          );
+                        }
+                      }}
+                      className={`px-3 py-1 rounded-md text-label-md font-semibold transition ${
+                        visualMode === 'avatar'
+                          ? 'bg-primary text-on-primary shadow-sm'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      3D Avatar
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={loadAvatarTestSequence}
+                    className="px-2.5 py-1 rounded-lg border border-surface-container-high bg-surface hover:bg-surface-container-low text-label-sm font-semibold text-on-surface transition"
+                    title="Run 6-second procedural rig check (arm-check + finger-check)"
+                  >
+                    Animation test — not ISL
+                  </button>
+                </div>
+
+                {visualMode === 'avatar' ? (
+                  <div className="flex-1 flex flex-col justify-between">
+                    {avatarPlan ? (
+                      <>
+                        <div className="relative w-full h-[270px] bg-gradient-to-b from-surface-container-low to-surface-container">
+                          <AvatarViewer
+                            plan={avatarPlan}
+                            playing={avatarPlaying}
+                            speed={avatarSpeed}
+                            replayKey={avatarReplayKey}
+                            onProgress={(seconds, total, clipName) =>
+                              setAvatarProgress({ seconds, total, clipName })
+                            }
+                            onEnded={() => setAvatarPlaying(false)}
+                            onError={(msg) => {
+                              setAvatarPlaying(false);
+                              setAvatarError(msg);
+                            }}
+                          />
+                          <div className="absolute top-2 left-3 flex flex-wrap gap-1.5 pointer-events-none">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#b45309]/15 text-[#b45309] border border-[#b45309]/30">
+                              {avatarPlan.review_status === 'animation_test'
+                                ? 'Animation test — not ISL'
+                                : 'Reviewed 3D ISL'}
+                            </span>
+                            {avatarProgress.clipName && (
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-container-lowest/90 text-on-surface-variant">
+                                Clip: {avatarProgress.clipName}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {avatarError && (
+                          <div role="alert" className="mx-space-md my-2 rounded-lg bg-error/10 border border-error/30 px-3 py-2 text-body-sm text-error">
+                            {avatarError}
+                          </div>
+                        )}
+
+                        <div className="px-space-md py-2 bg-surface-container-low border-t border-surface-container-high/40 flex flex-wrap items-center justify-between gap-2 text-body-sm">
+                          <span className="font-medium text-on-surface">
+                            Caption: &ldquo;{avatarPlan.caption}&rdquo;
+                          </span>
+                          <span className="text-label-sm text-on-surface-variant">
+                            {avatarProgress.seconds.toFixed(1)}s / {(avatarProgress.total || 6).toFixed(1)}s
+                          </span>
+                        </div>
+
+                        <div className="p-space-md bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 border-t border-surface-container-high/40">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setAvatarPlaying((p) => !p)}
+                              className="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">
+                                {avatarPlaying ? 'pause' : 'play_arrow'}
+                              </span>
+                              <span>{avatarPlaying ? 'Pause' : 'Play'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAvatarPlaying(false);
+                                setAvatarReplayKey((k) => k + 1);
+                              }}
+                              className="flex items-center gap-1 bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-3 py-1.5 rounded-lg transition"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">stop</span>
+                              <span>Stop</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAvatarPlaying(true);
+                                setAvatarReplayKey((k) => k + 1);
+                              }}
+                              className="flex items-center gap-1 bg-surface-container-low hover:bg-surface-container text-on-surface font-headline-sm text-headline-sm px-3 py-1.5 rounded-lg transition"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">replay</span>
+                              <span>Replay</span>
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label htmlFor="avatarSpeed" className="text-label-sm text-on-surface-variant">
+                              Speed
+                            </label>
+                            <select
+                              id="avatarSpeed"
+                              value={avatarSpeed}
+                              onChange={(e) => setAvatarSpeed(Number(e.target.value))}
+                              className="rounded-lg border border-surface-container-high bg-surface px-2 py-1 text-label-md text-on-surface"
+                            >
+                              <option value={0.5}>0.5x</option>
+                              <option value={1}>1.0x</option>
+                              <option value={1.5}>1.5x</option>
+                              <option value={2}>2.0x</option>
+                            </select>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center p-space-lg text-center min-h-[220px] gap-3">
+                        <span className="material-symbols-outlined text-[40px] text-outline">
+                          accessibility_new
+                        </span>
+                        <p className="font-headline-sm text-headline-sm text-on-surface font-semibold">
+                          3D Avatar Viewer (0 Reviewed ISL Phrases)
+                        </p>
+                        <p className="font-body-sm text-body-sm text-on-surface-variant max-w-md">
+                          {avatarNotice?.message ||
+                            avatarError ||
+                            'The supplied ISL-CSLRT corpus provides human reference videos and text annotations, not ready-made 3D signing clips. Test movements are kept separate.'}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          {referenceMedia && (
+                            <button
+                              type="button"
+                              onClick={() => setVisualMode('video')}
+                              className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-label-md font-semibold shadow-sm transition"
+                            >
+                              Switch to Human Reference Video
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={loadAvatarTestSequence}
+                            className="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-surface-container-high text-on-surface text-label-md font-semibold hover:bg-surface-container-low transition"
+                          >
+                            Run Animation Test (not ISL)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="px-space-md py-2 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 border-t border-surface-container-high/40 text-label-sm text-on-surface-variant">
+                      <span>
+                        Viewer:{' '}
+                        <strong>
+                          {statusState.models?.avatar_details?.viewer_ready ? 'Ready (WebGL)' : 'Unavailable'}
+                        </strong>
+                      </span>
+                      <span>
+                        Approved 3D ISL phrases:{' '}
+                        <strong>{statusState.models?.avatar_details?.reviewed_phrase_count ?? 0}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ) : referenceMedia ? (
                   <>
                     <div className="relative w-full bg-black flex items-center justify-center min-h-[220px]">
                       <video
@@ -1149,10 +1918,15 @@ export default function TranslationHubPage() {
                       </p>
                     </div>
 
-                    <div className="p-space-md bg-surface-container-lowest flex items-center justify-between border-t border-surface-container-high/40">
+                    <div className="p-space-md bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 border-t border-surface-container-high/40">
                       <div className="flex items-center gap-space-sm text-on-surface-variant font-label-md text-label-md">
                         <span className="material-symbols-outlined text-[18px] text-outline">info</span>
-                        <span>3D Avatar playback: Unavailable (separate from human reference clips)</span>
+                        <span>
+                          3D Viewer:{' '}
+                          {statusState.models?.avatar_details?.viewer_ready
+                            ? `Ready (${statusState.models?.avatar_details?.reviewed_phrase_count ?? 0} approved ISL phrases)`
+                            : 'Unavailable'}
+                        </span>
                       </div>
                     </div>
                   </>
@@ -1189,7 +1963,7 @@ export default function TranslationHubPage() {
             </div>
             <div>
               <div className="font-headline-sm text-headline-sm text-on-surface font-semibold">Speech &amp; 3D Avatar</div>
-              <div className="font-body-sm text-body-sm text-on-surface-variant">Browser speechSynthesis used for TTS; 3D avatar synthesis remains unavailable.</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">Local MMS-TTS + browser speechSynthesis; 3D viewer ready (0 approved ISL phrases).</div>
             </div>
           </div>
         </div>

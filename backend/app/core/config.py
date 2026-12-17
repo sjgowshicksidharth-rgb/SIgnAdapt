@@ -1,9 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import Annotated, List
 
 from pydantic import AliasChoices, Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 PLACEHOLDER_MARKERS = ("your-tenant", "your-auth0", "placeholder")
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "SignAdapt API"
@@ -24,7 +25,7 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
 
-    cors_origins: List[str] = [
+    cors_origins: Annotated[List[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
@@ -33,7 +34,7 @@ class Settings(BaseSettings):
     auth0_domain: str = ""
     auth0_audience: str = ""
     auth0_issuer: str = ""
-    auth0_algorithms: List[str] = ["RS256"]
+    auth0_algorithms: Annotated[List[str], NoDecode] = ["RS256"]
 
     dataset_root: str = Field(
         default="",
@@ -71,6 +72,36 @@ class Settings(BaseSettings):
     sign_uncertainty_threshold: float = 0.45
     sign_min_margin: float = 0.10
     sign_min_motion_score: float = 0.015
+
+    multilingual_phrases_path: str = Field(
+        default=str(
+            Path(__file__).resolve().parents[1]
+            / "data"
+            / "multilingual_pilot_phrases.json"
+        )
+    )
+    indictrans2_indic_en_path: str = Field(
+        default="",
+        validation_alias=AliasChoices("INDICTRANS2_INDIC_EN_PATH", "SIGNADAPT_INDICTRANS2_INDIC_EN_PATH"),
+    )
+    indictrans2_en_indic_path: str = Field(
+        default="",
+        validation_alias=AliasChoices("INDICTRANS2_EN_INDIC_PATH", "SIGNADAPT_INDICTRANS2_EN_INDIC_PATH"),
+    )
+
+    asr_model_path: str = Field(
+        default="",
+        validation_alias=AliasChoices("WHISPER_MODEL_PATH", "SIGNADAPT_ASR_MODEL_PATH"),
+    )
+    max_voice_audio_bytes: int = 20 * 1024 * 1024
+    max_voice_audio_duration_sec: float = 30.0
+    min_voice_audio_duration_sec: float = 0.25
+    voice_silence_rms_threshold: float = 0.002
+
+    tts_model_path: str = Field(
+        default="",
+        validation_alias=AliasChoices("TTS_MODEL_PATH", "SIGNADAPT_TTS_MODEL_PATH"),
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

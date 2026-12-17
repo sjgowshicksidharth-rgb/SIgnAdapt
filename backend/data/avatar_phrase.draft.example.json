@@ -1,0 +1,22 @@
+{
+  "id": "replace-with-reviewed-phrase-id",
+  "meaning": "Replace with the exact supported meaning",
+  "english_phrases": ["Replace with an explicitly supported complete phrase."],
+  "avatar_url": "/assets/replace-with-licensed-rig-and-clips.glb",
+  "clips": [
+    {
+      "name": "replace-with-real-clip-name",
+      "duration_seconds": 3,
+      "transition_seconds": 0
+    }
+  ],
+  "review_status": "draft",
+  "requires_facial_controls": true,
+  "provenance": {
+    "creator": "Record the real creator",
+    "license": "Record the actual asset licence",
+    "source": "Record the original source URL or production record",
+    "attribution": "Record required attribution"
+  },
+  "review": null
+}
