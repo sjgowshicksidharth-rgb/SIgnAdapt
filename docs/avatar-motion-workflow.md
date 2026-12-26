@@ -22,3 +22,11 @@
 1. Inspect occlusion/depth-error segments in a 3D authoring tool and manually correct finger-joint collisions, contact points, and non-manual facial expressions (eyebrow raise, head tilt, mouthing/negation).
 2. Add provenance (`creator`, `license`, `source`, `attribution`) and exact `english_phrases` + `meaning` to `backend/data/avatar_manifest.json` using `backend/data/avatar_phrase.draft.example.json` as a template, keeping `review_status: "draft"` until reviewed.
 3. Promote to `review_status: "validated"` only after an ISL-fluent reviewer signs off and `review: { reviewer_role, reviewed_at, notes }` is recorded. Never fabricate reviews or substitute fingerspelling/test clips.
+
+---
+
+## 4. Planned Production Avatar Attribution
+- **Model:** "Joe | Realistic Human 3D Model" (https://skfb.ly/oTNBE)
+- **Creator:** Arjun P Krishna
+- **License:** Creative Commons Attribution 4.0 (http://creativecommons.org/licenses/by/4.0/)
+- **Status:** Attribution recorded; asset not yet bundled, rig-inspected, or retargeted in `frontend/public/assets/`. The active test viewer currently uses the separate `CC0-1.0` procedural rig (`avatar-test.glb`).

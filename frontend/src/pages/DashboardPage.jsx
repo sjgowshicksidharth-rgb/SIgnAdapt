@@ -1,19 +1,38 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
-import SampleDataBadge from '../components/ui/SampleDataBadge';
+import { createEmptyProgress, loadProgress } from '../services/progressService';
 
 export default function DashboardPage() {
-  const { user, isAuthenticated } = useAuth0();
+  const { user, isAuthenticated, getAccessTokenSilently } = useAuth0();
+  const [progress, setProgress] = useState(createEmptyProgress(isAuthenticated ? 'authenticated' : 'guest'));
+
+  useEffect(() => {
+    let active = true;
+    loadProgress({
+      isAuthenticated,
+      getAccessTokenSilently: isAuthenticated ? getAccessTokenSilently : null,
+    })
+      .then((data) => {
+        if (active && data) setProgress(data);
+      })
+      .catch(() => {
+        // Keep empty safe state when backend progress is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, getAccessTokenSilently]);
+
   const displayName = isAuthenticated && (user?.name || user?.nickname)
     ? (user?.name || user?.nickname)
-    : 'Aarav Patel';
+    : 'Guest Learner';
   const firstName = isAuthenticated && user?.name
     ? user.name.split(' ')[0]
-    : 'User';
+    : 'Guest';
   const userSubtitle = isAuthenticated && user?.email
     ? user.email
-    : 'Learner';
+    : 'Local guest session';
   const avatarUrl = user?.picture || "https://lh3.googleusercontent.com/aida-public/AB6AXuDYcGdK3PTpsKf5Bh54ej3F-Uj2U3hkBsq6YTVGeqddO1tMEMA3fMeLgmFhhQydBr4uE6A1KxL9xzE5Uij9GXZHS7rsQjzmohpIzHiwc3wzsw3ZYAQ0DyutAGWr-F6xs9KI-GECNqIbxhtA6PbqQKpfcP0RH1m9eYU4rWy3siDozLYmmgpVISLh7olVpbSqgb9x56QfTCnnMcB3bwqMFNYIjJvDuiS9ZDPTwVJHJEA";
 
   return (
@@ -164,39 +183,35 @@ export default function DashboardPage() {
                   <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">Quick Stats</h2>
                 </div>
                 <div className="flex items-center gap-2">
-                  <SampleDataBadge />
                   <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container px-2.5 py-1 rounded-full">
-                    This Week
+                    {isAuthenticated ? 'Account Data' : 'Guest Local Data'}
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-lg mt-space-lg">
                 <div className="bg-surface-container-low rounded-xl p-space-md flex flex-col justify-between">
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">Total Sessions</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Practice Attempts</span>
                   <div className="flex items-baseline gap-2 mt-2">
-                    <span className="font-display text-display text-on-surface font-bold leading-none">124</span>
-                    <span className="font-label-sm text-label-sm text-primary flex items-center font-semibold">
-                      <span className="material-symbols-outlined text-[14px]">trending_up</span> +12%
+                    <span className="font-display text-display text-on-surface font-bold leading-none">
+                      {progress.attempt_count}
                     </span>
                   </div>
-                  <span className="font-label-sm text-label-sm text-outline mt-2">26 hrs practiced</span>
+                  <span className="font-label-sm text-label-sm text-outline mt-2">
+                    {progress.target_match_count} matched target • {progress.different_prediction_count} different
+                  </span>
                 </div>
 
                 <div className="bg-surface-container-low rounded-xl p-space-md flex flex-col justify-between">
-                  <div className="flex justify-between items-center">
-                    <span className="font-body-sm text-body-sm text-on-surface-variant">Learning Progress</span>
-                    <span className="font-label-md text-label-md text-on-surface font-bold">78%</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Completed Lessons</span>
+                  <div className="flex items-baseline gap-2 mt-2">
+                    <span className="font-display text-display text-on-surface font-bold leading-none">
+                      {progress.completed_lesson_count}
+                    </span>
                   </div>
-                  <div className="mt-4">
-                    <div className="w-full bg-surface-container-highest h-2.5 rounded-full overflow-hidden">
-                      <div className="bg-primary-container h-full rounded-full transition-all duration-500 ease-out" style={{ width: '78%' }}></div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between text-outline font-label-sm text-label-sm mt-3">
-                    <span>Module 4 of 6</span>
-                    <span>Level: Intermediate</span>
-                  </div>
+                  <span className="font-label-sm text-label-sm text-outline mt-2">
+                    Only ISL-reviewed lessons count as completed
+                  </span>
                 </div>
               </div>
             </div>
@@ -204,7 +219,7 @@ export default function DashboardPage() {
             <div className="pt-space-lg flex items-center justify-between text-on-surface-variant border-t border-surface-container/50 mt-space-md">
               <div className="flex items-center gap-space-xs font-body-sm text-body-sm">
                 <span className="w-2 h-2 rounded-full bg-primary-container"></span>
-                <span>Streak: 7 days active</span>
+                <span>Uncertain / retry attempts: {progress.uncertain_count + progress.insufficient_motion_count}</span>
               </div>
               <Link
                 to="/learn"
@@ -254,57 +269,44 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between mb-space-md">
             <div className="flex items-center gap-space-sm">
               <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold">Recent Practice Activity</h3>
-              <SampleDataBadge />
             </div>
-            <span className="font-label-sm text-label-sm text-outline">Updated 10m ago</span>
+            <span className="font-label-sm text-label-sm text-outline">
+              {progress.updated_at ? `Updated ${new Date(progress.updated_at).toLocaleString()}` : 'No attempts recorded yet'}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-md">
-            <Link
-              to="/practice"
-              className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors group"
-            >
-              <div className="w-10 h-10 rounded-lg bg-[#EBF3FF] flex items-center justify-center text-primary transition-transform group-hover:scale-105">
-                <span className="material-symbols-outlined text-[20px]">waving_hand</span>
-              </div>
-              <div className="min-w-0">
-                <p className="font-label-md text-label-md text-on-surface font-semibold truncate group-hover:text-primary transition-colors">
-                  Common Greetings
-                </p>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">Score: 92% • 12 Signs</p>
-              </div>
-            </Link>
-
-            <Link
-              to="/practice"
-              className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors group"
-            >
-              <div className="w-10 h-10 rounded-lg bg-[#E8F9F3] flex items-center justify-center text-[#059669] transition-transform group-hover:scale-105">
-                <span className="material-symbols-outlined text-[20px]">family_restroom</span>
-              </div>
-              <div className="min-w-0">
-                <p className="font-label-md text-label-md text-on-surface font-semibold truncate group-hover:text-[#059669] transition-colors">
-                  Family &amp; Relations
-                </p>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">Score: 88% • 18 Signs</p>
-              </div>
-            </Link>
-
-            <Link
-              to="/practice"
-              className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors group"
-            >
-              <div className="w-10 h-10 rounded-lg bg-[#FFF4E8] flex items-center justify-center text-[#D97706] transition-transform group-hover:scale-105">
-                <span className="material-symbols-outlined text-[20px]">emergency</span>
-              </div>
-              <div className="min-w-0">
-                <p className="font-label-md text-label-md text-on-surface font-semibold truncate group-hover:text-[#D97706] transition-colors">
-                  Emergency Phrases
-                </p>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">Score: 96% • 8 Signs</p>
-              </div>
-            </Link>
-          </div>
+          {progress.recent_events && progress.recent_events.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-md">
+              {progress.recent_events.slice(0, 3).map((evt, idx) => (
+                <Link
+                  key={`${evt.phrase_id}-${evt.timestamp}-${idx}`}
+                  to={`/practice?phrase=${encodeURIComponent(evt.phrase_id)}`}
+                  className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-[#EBF3FF] flex items-center justify-center text-primary">
+                    <span className="material-symbols-outlined text-[20px]">waving_hand</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-label-md text-label-md text-on-surface font-semibold truncate">
+                      {evt.phrase_label}
+                    </p>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      {evt.outcome.replaceAll('_', ' ')}
+                      {evt.is_review_preview ? ' • Preview' : ''}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg bg-surface-container-low p-5 text-center text-body-sm text-on-surface-variant">
+              No practice attempts recorded yet. Visit{' '}
+              <Link to="/practice" className="text-primary font-semibold hover:underline">
+                Practice Mode
+              </Link>{' '}
+              to try a model-assisted comparison.
+            </div>
+          )}
         </div>
 
       </div>

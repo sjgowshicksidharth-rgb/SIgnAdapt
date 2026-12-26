@@ -1,295 +1,444 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import SampleDataBadge from '../components/ui/SampleDataBadge';
+import { useAuth0 } from '@auth0/auth0-react';
+import AvatarViewer from '../components/AvatarViewer';
+import { API_BASE_URL } from '../services/api';
+import { getLearningResources } from '../services/learningService';
+import { createEmptyProgress, loadProgress, setLessonCompletion } from '../services/progressService';
+
+const CAPTION_LANGS = [
+  { code: 'en', label: 'English' },
+  { code: 'ta', label: 'தமிழ்' },
+  { code: 'te', label: 'తెలుగు' },
+  { code: 'kn', label: 'ಕನ್ನಡ' },
+  { code: 'ml', label: 'മലയാളം' },
+  { code: 'hi', label: 'हिन्दी' },
+];
 
 export default function SignLearningPage() {
   const navigate = useNavigate();
-  const [difficulty, setDifficulty] = useState('beginner'); // 'beginner' | 'intermediate' | 'advanced'
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [isSlowMotion, setIsSlowMotion] = useState(false);
-  const [videoTime, setVideoTime] = useState('0:04');
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0();
+  const tokenGetter = isAuthenticated ? getAccessTokenSilently : null;
 
-  const togglePlayback = () => {
-    setIsPlaying(!isPlaying);
-  };
+  const [tab, setTab] = useState('reviewed'); // 'reviewed' | 'review_workflow'
+  const [catalog, setCatalog] = useState({
+    loading: true,
+    error: '',
+    reviewed_count: 0,
+    review_workflow_count: 0,
+    reviewed_resources: [],
+    review_workflow_items: [],
+  });
+  const [progress, setProgress] = useState(createEmptyProgress(isAuthenticated ? 'authenticated' : 'guest'));
+  const [selectedId, setSelectedId] = useState('');
+  const [captionLang, setCaptionLang] = useState('en');
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [videoError, setVideoError] = useState('');
+  const [avatarPlaying, setAvatarPlaying] = useState(false);
+  const [avatarReplayKey, setAvatarReplayKey] = useState(0);
+  const [statusMessage, setStatusMessage] = useState('');
+  const videoRef = useRef(null);
 
-  const handleSlowReplay = () => {
-    setIsSlowMotion(true);
-    setIsPlaying(true);
-    setVideoTime('0:01');
-    setTimeout(() => {
-      setIsSlowMotion(false);
-      setVideoTime('0:04');
-    }, 2000);
+  const loadData = useCallback(async () => {
+    setCatalog((c) => ({ ...c, loading: true, error: '' }));
+    try {
+      const [resources, userProg] = await Promise.all([
+        getLearningResources({ getAccessTokenSilently: tokenGetter }),
+        loadProgress({ isAuthenticated, getAccessTokenSilently: tokenGetter }),
+      ]);
+      setCatalog({
+        loading: false,
+        error: '',
+        reviewed_count: resources.reviewed_count || 0,
+        review_workflow_count: resources.review_workflow_count || 0,
+        reviewed_resources: resources.reviewed_resources || [],
+        review_workflow_items: resources.review_workflow_items || [],
+      });
+      setProgress(userProg || createEmptyProgress(isAuthenticated ? 'authenticated' : 'guest'));
+      const firstReviewed = resources.reviewed_resources?.[0]?.phrase_id || '';
+      setSelectedId((prev) => prev || firstReviewed);
+    } catch (err) {
+      setCatalog((c) => ({
+        ...c,
+        loading: false,
+        error: err?.message || 'Unable to load learning resources from the backend.',
+      }));
+    }
+  }, [isAuthenticated, tokenGetter]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const activeList = tab === 'reviewed' ? catalog.reviewed_resources : catalog.review_workflow_items;
+  const selectedItem = activeList.find((item) => item.phrase_id === selectedId) || activeList[0] || null;
+
+  useEffect(() => {
+    setVideoError('');
+    setAvatarPlaying(false);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackSpeed;
+    }
+  }, [selectedItem?.phrase_id, tab, playbackSpeed]);
+
+  const preferAvatar = Boolean(progress.preferences?.prefer_avatar);
+  const captionsEnabled = progress.preferences?.captions_enabled !== false;
+  const reducedMotion = Boolean(progress.preferences?.reduced_motion);
+  const useReviewedAvatar = Boolean(preferAvatar && selectedItem?.avatar_validated && selectedItem?.avatar_plan);
+  const isCompleted = Boolean(
+    selectedItem?.is_reviewed_lesson && progress.completed_lessons?.includes(selectedItem.phrase_id)
+  );
+
+  const captionObj = selectedItem?.captions?.[captionLang] || selectedItem?.captions?.en || null;
+
+  const handleToggleCompleted = async () => {
+    if (!selectedItem || !selectedItem.is_reviewed_lesson) return;
+    try {
+      const updated = await setLessonCompletion(
+        { phrase_id: selectedItem.phrase_id, completed: !isCompleted },
+        { isAuthenticated, getAccessTokenSilently: tokenGetter }
+      );
+      setProgress(updated);
+      setStatusMessage(
+        !isCompleted
+          ? `Marked "${selectedItem.meaning}" as completed.`
+          : `Removed completion mark for "${selectedItem.meaning}".`
+      );
+    } catch (err) {
+      setStatusMessage(err?.message || 'Could not update lesson completion.');
+    }
   };
 
   return (
-    <div className="flex flex-col w-full gap-space-lg max-w-7xl mx-auto">
-      
-      {/* Title & Difficulty Tabs */}
+    <div className={`flex flex-col w-full gap-space-lg max-w-7xl mx-auto ${reducedMotion ? 'motion-reduce' : ''}`}>
+      {/* Title & Tab Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md pt-space-xs">
         <div className="flex flex-col">
           <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Sign Learning</h1>
-          <p className="font-body-md text-body-md text-outline">Learn ISL step by step with interactive practice</p>
+          <p className="font-body-md text-body-md text-outline">
+            Only ISL-reviewed lessons appear in the learner catalog. Dataset examples awaiting review remain separated.
+          </p>
         </div>
-        
-        <div className="inline-flex items-center p-1 rounded-full bg-surface-container shadow-sm self-start sm:self-auto border border-surface-variant/30" role="tablist">
+
+        <div
+          className="inline-flex items-center p-1 rounded-full bg-surface-container shadow-sm self-start sm:self-auto border border-surface-variant/30"
+          role="tablist"
+          aria-label="Learning resource views"
+        >
           <button
-            className={`px-space-md py-1.5 rounded-full font-headline-sm text-headline-sm transition-all ${
-              difficulty === 'beginner'
+            role="tab"
+            aria-selected={tab === 'reviewed'}
+            type="button"
+            onClick={() => {
+              setTab('reviewed');
+              setSelectedId(catalog.reviewed_resources?.[0]?.phrase_id || '');
+            }}
+            className={`px-space-md py-1.5 rounded-full font-headline-sm text-headline-sm transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary ${
+              tab === 'reviewed'
                 ? 'bg-primary-container text-on-primary shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
-            type="button"
-            onClick={() => setDifficulty('beginner')}
           >
-            Beginner
+            Reviewed Lessons ({catalog.reviewed_count})
           </button>
           <button
-            className={`px-space-md py-1.5 rounded-full font-headline-sm text-headline-sm transition-all ${
-              difficulty === 'intermediate'
+            role="tab"
+            aria-selected={tab === 'review_workflow'}
+            type="button"
+            onClick={() => {
+              setTab('review_workflow');
+              setSelectedId(catalog.review_workflow_items?.[0]?.phrase_id || '');
+            }}
+            className={`px-space-md py-1.5 rounded-full font-headline-sm text-headline-sm transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary ${
+              tab === 'review_workflow'
                 ? 'bg-primary-container text-on-primary shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
-            type="button"
-            onClick={() => setDifficulty('intermediate')}
           >
-            Intermediate
-          </button>
-          <button
-            className={`px-space-md py-1.5 rounded-full font-headline-sm text-headline-sm transition-all ${
-              difficulty === 'advanced'
-                ? 'bg-primary-container text-on-primary shadow-sm'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-            type="button"
-            onClick={() => setDifficulty('advanced')}
-          >
-            Advanced
+            Local Review Workflow ({catalog.review_workflow_count})
           </button>
         </div>
       </div>
 
-      {/* Main Grid: 7-col Video + 5-col Lesson Checklist */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-        
-        {/* Left Column: Lesson Demonstration Video (7 tracks) */}
-        <div className="lg:col-span-7 flex flex-col">
-          <div className="relative w-full aspect-[16/10] rounded-xl overflow-hidden bg-inverse-surface shadow-md group select-none border border-surface-container-high/40">
-            <img
-              className="w-full h-full object-cover"
-              alt="Indian female sign language instructor demonstrating greeting sign in ISL"
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuCGvpyWW-5tRTYInEilSNLOMlH51ga1NU7zh8KPqbewUYP_2F8kRpNhLqbVhpPeAeVwneqLZk05wy-Bs8EKiDlxyMCmx8Ekgf3wXJ-5JkXtXPxEve69BKmTgk-fs9Pu80mXuk--36Z5MPMDyQBmc9m4Os4jS1Pj3VlIyB4feWNE_BJPgL5hPQB9fSEEo2xIiLxOaUUl_EBRPI1f99WbOb6DmiPOdRDLDC4HX9-4-K8"
-            />
-            
-            {/* Top Badge */}
-            <div className="absolute top-space-md left-space-md flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-inverse-surface/70 backdrop-blur-md text-on-primary text-[11px] font-medium tracking-wide">
-              <span className="w-2 h-2 rounded-full bg-error animate-pulse"></span>
-              <span>ISL • GREETINGS 01</span>
-            </div>
+      {statusMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl bg-surface-container-low border border-surface-container-high px-4 py-2.5 text-body-sm text-on-surface"
+        >
+          {statusMessage}
+        </div>
+      )}
 
-            {/* Play/Pause Center Indicator Overlay */}
-            <div
-              className="absolute inset-0 flex items-center justify-center cursor-pointer"
-              onClick={togglePlayback}
+      {catalog.loading ? (
+        <div role="status" className="rounded-xl bg-surface-container-lowest p-8 text-center text-body-md text-on-surface-variant border border-surface-container-high/40">
+          Loading learning catalog…
+        </div>
+      ) : catalog.error ? (
+        <div role="alert" className="rounded-xl bg-error/10 p-6 text-body-md text-error border border-error/30 flex items-center justify-between gap-4">
+          <span>{catalog.error}</span>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-4 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface border border-surface-container-high text-label-md font-semibold"
+          >
+            Retry
+          </button>
+        </div>
+      ) : activeList.length === 0 ? (
+        /* Honest empty state for reviewed lessons */
+        <div className="rounded-xl bg-surface-container-lowest p-10 text-center border border-surface-container-high/40 shadow-sm space-y-4">
+          <span className="material-symbols-outlined text-[44px] text-outline" aria-hidden="true">
+            menu_book
+          </span>
+          <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
+            {tab === 'reviewed'
+              ? 'No reviewed ISL lessons are published yet'
+              : 'No local review-workflow items available'}
+          </h2>
+          <p className="font-body-md text-body-md text-on-surface-variant max-w-xl mx-auto">
+            {tab === 'reviewed'
+              ? 'Pilot phrases from the ISL-CSLRT corpus are currently awaiting ISL-fluent human review and are intentionally excluded from learner lessons. You can inspect them inside the separate Local Review Workflow tab.'
+              : 'Ensure SIGNADAPT_DATASET_ROOT and pilot_catalog.json are configured on the backend to inspect dataset examples awaiting review.'}
+          </p>
+          {tab === 'reviewed' && catalog.review_workflow_count > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setTab('review_workflow');
+                setSelectedId(catalog.review_workflow_items?.[0]?.phrase_id || '');
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold shadow-sm hover:bg-primary-container transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              <div
-                className={`w-16 h-16 rounded-full bg-inverse-surface/60 backdrop-blur-md text-on-primary flex items-center justify-center transition-all duration-300 pointer-events-auto ${
-                  !isPlaying ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[32px] translate-x-0.5">
-                  {isPlaying ? 'pause' : 'play_arrow'}
-                </span>
-              </div>
-            </div>
-
-            {/* Bottom Controls Bar */}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-inverse-surface/95 via-inverse-surface/75 to-transparent pt-10 pb-space-sm px-space-md flex flex-col gap-2 transition-opacity duration-200">
-              {/* Timeline Bar */}
-              <div className="w-full flex items-center gap-space-sm cursor-pointer group/timeline py-1">
-                <div className="relative w-full h-1 bg-surface-variant/30 rounded-full overflow-hidden group-hover/timeline:h-1.5 transition-all">
-                  <div className="absolute left-0 top-0 bottom-0 w-[42%] bg-primary-container rounded-full"></div>
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                rate_review
+              </span>
+              <span>Open Local Review Workflow ({catalog.review_workflow_count} awaiting review)</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+          {/* Left: Media Player / Reviewed Avatar */}
+          <div className="lg:col-span-7 flex flex-col gap-space-md">
+            <div className="rounded-xl overflow-hidden bg-surface-container-lowest shadow-md border border-surface-container-high/40">
+              {tab === 'review_workflow' && (
+                <div className="px-4 py-2 bg-[#b45309]/10 border-b border-[#b45309]/25 text-[12px] font-semibold text-[#b45309]">
+                  Local Review Workflow — Dataset example · awaiting ISL review (not a published lesson)
                 </div>
-              </div>
+              )}
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-between text-on-primary font-body-sm text-body-sm">
-                <div className="flex items-center gap-space-md">
-                  <button
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="hover:text-primary-fixed transition-colors flex items-center justify-center"
-                    type="button"
-                    onClick={togglePlayback}
-                  >
-                    <span className="material-symbols-outlined text-[22px]">
-                      {isPlaying ? 'pause' : 'play_arrow'}
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-space-xs group/vol">
-                    <button
-                      aria-label="Volume"
-                      className="hover:text-primary-fixed transition-colors flex items-center"
-                      type="button"
+              {selectedItem && (
+                <div className="relative w-full min-h-[280px] bg-black flex items-center justify-center">
+                  {useReviewedAvatar ? (
+                    <div className="w-full h-[320px] bg-surface-container">
+                      <AvatarViewer
+                        plan={selectedItem.avatar_plan}
+                        playing={avatarPlaying}
+                        speed={playbackSpeed}
+                        replayKey={avatarReplayKey}
+                        onEnded={() => setAvatarPlaying(false)}
+                        onError={(msg) => setVideoError(msg)}
+                      />
+                    </div>
+                  ) : selectedItem.asset_available && selectedItem.media_url && !videoError ? (
+                    <video
+                      ref={videoRef}
+                      key={selectedItem.clip_id}
+                      src={`${API_BASE_URL}${selectedItem.media_url}`}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-[360px] object-contain"
+                      onLoadedMetadata={(e) => {
+                        e.currentTarget.playbackRate = playbackSpeed;
+                      }}
+                      onError={() => setVideoError('Unable to stream the reference media file from the backend.')}
                     >
-                      <span className="material-symbols-outlined text-[20px]">volume_up</span>
-                    </button>
-                    <div className="w-14 h-1 bg-surface-variant/30 rounded-full relative overflow-hidden hidden sm:block">
-                      <div className="w-3/4 h-full bg-on-primary rounded-full"></div>
+                      Your browser does not support HTML5 video playback.
+                    </video>
+                  ) : (
+                    <div role="alert" className="p-8 text-center text-sm text-white/90 max-w-md space-y-2">
+                      <span className="material-symbols-outlined text-[36px] text-amber-400" aria-hidden="true">
+                        broken_image
+                      </span>
+                      <p className="font-semibold">Media asset unavailable</p>
+                      <p className="text-white/75">
+                        {videoError || selectedItem.asset_error || 'The media file for this entry could not be found.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Captions & Controls */}
+              {selectedItem && (
+                <div className="p-space-md bg-surface-container-lowest space-y-3 border-t border-surface-container-high/40">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                        {selectedItem.meaning}
+                      </h2>
+                      <p className="text-body-sm text-on-surface-variant">
+                        Source: {selectedItem.source_attribution}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-label-sm font-semibold bg-surface-container text-on-surface-variant">
+                      {useReviewedAvatar ? 'Reviewed 3D Avatar' : 'Human Reference Video'}
+                    </span>
+                  </div>
+
+                  {captionsEnabled && (
+                    <div className="rounded-lg bg-surface-container-low p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label htmlFor="captionLangSelect" className="text-label-sm font-semibold text-on-surface-variant">
+                          Caption Language
+                        </label>
+                        <select
+                          id="captionLangSelect"
+                          value={captionLang}
+                          onChange={(e) => setCaptionLang(e.target.value)}
+                          className="rounded-md border border-surface-container-high bg-surface px-2 py-1 text-label-sm text-on-surface"
+                        >
+                          {CAPTION_LANGS.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.label} ({l.code})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="font-body-md text-body-md text-on-surface font-medium" aria-live="polite">
+                        {captionObj ? captionObj.text : selectedItem.meaning}
+                      </p>
+                      {captionObj && captionLang !== 'en' && (
+                        <p className="text-[11px] text-outline">
+                          Caption status: {captionObj.review_status}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="learnSpeed" className="text-label-sm text-on-surface-variant">
+                        Speed
+                      </label>
+                      <select
+                        id="learnSpeed"
+                        value={playbackSpeed}
+                        onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+                        className="rounded-md border border-surface-container-high bg-surface px-2 py-1 text-label-sm text-on-surface"
+                      >
+                        <option value={0.5}>0.5x</option>
+                        <option value={0.75}>0.75x</option>
+                        <option value={1}>1.0x</option>
+                        <option value={1.25}>1.25x</option>
+                      </select>
+                      {useReviewedAvatar && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAvatarPlaying((p) => !p)}
+                            className="px-3 py-1 rounded-md bg-primary text-on-primary text-label-sm font-semibold"
+                          >
+                            {avatarPlaying ? 'Pause' : 'Play'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAvatarPlaying(true);
+                              setAvatarReplayKey((k) => k + 1);
+                            }}
+                            className="px-3 py-1 rounded-md bg-surface-container-low text-on-surface text-label-sm font-semibold"
+                          >
+                            Replay
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedItem.is_reviewed_lesson && (
+                        <button
+                          type="button"
+                          onClick={handleToggleCompleted}
+                          className={`px-3.5 py-1.5 rounded-lg text-label-md font-semibold transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary ${
+                            isCompleted
+                              ? 'bg-[#059669]/15 text-[#059669] border border-[#059669]/30'
+                              : 'bg-surface-container-low text-on-surface hover:bg-surface-container border border-surface-container-high'
+                          }`}
+                        >
+                          {isCompleted ? 'Completed' : 'Mark Completed'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/practice?phrase=${encodeURIComponent(selectedItem.phrase_id)}`)
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-label-md font-semibold hover:bg-primary-container transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          videocam
+                        </span>
+                        <span>Practice</span>
+                      </button>
                     </div>
                   </div>
-                  <span className="font-body-sm text-body-sm text-on-primary/80 select-none">
-                    <span>{videoTime}</span> / <span>0:10</span>
-                  </span>
                 </div>
-
-                <div className="flex items-center gap-space-sm sm:gap-space-md">
-                  <button
-                    className="hover:text-primary-fixed transition-colors flex items-center"
-                    title="Playback speed"
-                    type="button"
-                    onClick={() => setIsSlowMotion(!isSlowMotion)}
-                  >
-                    <span className="font-label-sm text-label-sm font-bold bg-white/10 px-1.5 py-0.5 rounded">
-                      {isSlowMotion ? '0.5x' : '1.0x'}
-                    </span>
-                  </button>
-                  <button className="hover:text-primary-fixed transition-colors flex items-center" title="Closed Captions" type="button">
-                    <span className="material-symbols-outlined text-[20px]">closed_caption</span>
-                  </button>
-                  <button className="hover:text-primary-fixed transition-colors flex items-center" title="Settings" type="button">
-                    <span className="material-symbols-outlined text-[20px]">settings</span>
-                  </button>
-                  <button className="hover:text-primary-fixed transition-colors flex items-center" title="Picture in picture" type="button">
-                    <span className="material-symbols-outlined text-[20px]">picture_in_picture_alt</span>
-                  </button>
-                  <button className="hover:text-primary-fixed transition-colors flex items-center" title="Fullscreen" type="button">
-                    <span className="material-symbols-outlined text-[20px]">fullscreen</span>
-                  </button>
-                </div>
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Current Sign Description Box */}
-          <div className="mt-space-md p-space-md rounded-xl bg-surface-container-lowest shadow-sm flex items-center justify-between border border-surface-container-high/40">
-            <div className="flex items-center gap-space-md">
-              <div className="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-[24px]">waving_hand</span>
-              </div>
-              <div>
-                <h4 className="font-headline-sm text-headline-sm text-on-surface font-semibold">Namaste / Hello (ISL)</h4>
-                <p className="font-body-sm text-body-sm text-outline">Dominant palm facing forward, gentle side arc oscillation</p>
-              </div>
-            </div>
-            <button
-              className="px-space-md py-1.5 rounded-lg bg-surface-container text-primary font-label-md text-label-md hover:bg-surface-container-high transition-colors flex items-center gap-1 font-semibold"
-              type="button"
-              onClick={handleSlowReplay}
-            >
-              <span className="material-symbols-outlined text-[16px]">replay</span>
-              <span>Slow Replay</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Right Column: Lesson Structure & Interactive Checklist (5 tracks) */}
-        <div className="lg:col-span-5 flex flex-col gap-space-md">
-          <div className="p-space-lg rounded-xl bg-surface-container-lowest shadow-sm flex flex-col gap-space-lg border border-surface-container-high/40">
-            <div className="flex flex-col gap-space-xs">
-              <div className="flex items-center justify-between">
-                <h2 className="font-headline-md text-headline-md text-on-surface tracking-tight font-bold">Lesson: Greetings</h2>
-                <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold">
-                  Module 1 of 6
-                </span>
-              </div>
-              <p className="font-body-md text-body-md text-outline">Learn common greetings in ISL.</p>
+          {/* Right: Phrase List */}
+          <div className="lg:col-span-5 bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-surface-container-high/40 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                {tab === 'reviewed' ? 'Reviewed Lessons' : 'Awaiting ISL Review'}
+              </h2>
+              <span className="text-label-sm text-on-surface-variant">
+                {activeList.length} item{activeList.length === 1 ? '' : 's'}
+              </span>
             </div>
 
-            {/* 3-Step Checklist Flow */}
-            <div className="flex flex-col gap-space-md">
-              {/* Step 1: Watch */}
-              <div className="flex items-center gap-space-md p-space-sm rounded-lg hover:bg-surface-container transition-colors cursor-pointer group">
-                <div className="w-6 h-6 rounded-full bg-primary-container text-on-primary flex items-center justify-center shrink-0 shadow-sm">
-                  <span className="material-symbols-outlined text-[16px]">check</span>
-                </div>
-                <div className="flex flex-col flex-1">
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-semibold">Watch the sign</span>
-                  <span className="font-body-sm text-body-sm text-outline">Video demonstration completed</span>
-                </div>
-                <span className="material-symbols-outlined text-outline text-[18px]">verified</span>
-              </div>
-
-              {/* Step 2: Practice */}
-              <div
-                className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low transition-colors cursor-pointer group border border-primary/20"
-                onClick={() => navigate('/practice')}
-              >
-                <div className="w-6 h-6 rounded-full bg-surface-container-lowest flex items-center justify-center shrink-0 shadow-inner">
-                  <div className="w-2.5 h-2.5 rounded-full bg-primary-container animate-pulse"></div>
-                </div>
-                <div className="flex flex-col flex-1">
-                  <span className="font-headline-sm text-headline-sm text-primary font-bold">Practice the sign</span>
-                  <span className="font-body-sm text-body-sm text-primary">In progress • Camera calibration ready</span>
-                </div>
-                <span className="material-symbols-outlined text-primary text-[18px]">videocam</span>
-              </div>
-
-              {/* Step 3: Feedback */}
-              <div className="flex items-center gap-space-md p-space-sm rounded-lg hover:bg-surface-container transition-colors cursor-pointer group opacity-60">
-                <div className="w-6 h-6 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
-                  <div className="w-2 h-2 rounded-full bg-outline-variant"></div>
-                </div>
-                <div className="flex flex-col flex-1">
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-semibold">Get feedback</span>
-                  <span className="font-body-sm text-body-sm text-outline">Instant AI accuracy score analysis</span>
-                </div>
-                <span className="material-symbols-outlined text-outline-variant text-[18px]">lock</span>
-              </div>
-            </div>
-
-            {/* Start Practice Primary CTA Button */}
-            <button
-              className="w-full py-3.5 px-space-lg rounded-lg bg-primary-container hover:bg-primary text-on-primary font-headline-sm text-headline-sm text-center shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-space-sm group cursor-pointer active:scale-[0.99]"
-              type="button"
-              onClick={() => navigate('/practice')}
-            >
-              <span className="material-symbols-outlined text-[20px] group-hover:scale-110 transition-transform">videocam</span>
-              <span>Start Practice</span>
-            </button>
-
-            {/* Progress Meter */}
-            <div className="flex flex-col gap-space-xs pt-space-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-semibold">Your Progress</span>
-                  <SampleDataBadge />
-                </div>
-                <span className="font-headline-sm text-headline-sm text-primary font-bold">60%</span>
-              </div>
-              <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
-                <div className="h-full rounded-full bg-gradient-to-r from-primary-container to-secondary transition-all duration-700 w-[60%]"></div>
-              </div>
-            </div>
-
-            {/* Pro Tip Callout Card */}
-            <div className="p-space-md rounded-xl bg-tertiary-fixed/30 flex items-start gap-space-md shadow-sm border border-tertiary-fixed/50">
-              <div className="w-10 h-10 rounded-full bg-tertiary-fixed flex items-center justify-center shrink-0 text-tertiary-container shadow-sm">
-                <span className="material-symbols-outlined text-[22px]">lightbulb</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-headline-sm text-headline-sm text-on-tertiary-fixed font-bold">Pro Tip</span>
-                <p className="font-body-md text-body-md text-on-tertiary-fixed/90 leading-snug">
-                  Keep your hand open and oriented gently towards your face with natural finger spacing.
-                </p>
-              </div>
-            </div>
-
+            <ul className="space-y-2 max-h-[460px] overflow-y-auto pr-1" role="list">
+              {activeList.map((item) => {
+                const selected = selectedItem?.phrase_id === item.phrase_id;
+                const done = item.is_reviewed_lesson && progress.completed_lessons?.includes(item.phrase_id);
+                return (
+                  <li key={item.phrase_id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(item.phrase_id)}
+                      aria-current={selected ? 'true' : undefined}
+                      className={`w-full text-left rounded-lg p-3 border transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-primary ${
+                        selected
+                          ? 'bg-primary/10 border-primary/40 text-on-surface'
+                          : 'bg-surface-container-low/60 border-transparent hover:bg-surface-container-low text-on-surface'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label-md text-label-md font-semibold">{item.meaning}</span>
+                        <span className="text-[11px] font-medium text-outline">
+                          {done
+                            ? 'Completed'
+                            : item.is_reviewed_lesson
+                            ? 'Reviewed'
+                            : 'Awaiting review'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant mt-0.5 flex flex-wrap gap-2">
+                        <span>{item.asset_available ? 'Video ready' : 'Asset missing'}</span>
+                        {item.avatar_validated && <span>• Reviewed 3D avatar</span>}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
-
-      </div>
+      )}
     </div>
   );
 }
-

@@ -13,10 +13,10 @@
   "review_status": "draft",
   "requires_facial_controls": true,
   "provenance": {
-    "creator": "Record the real creator",
-    "license": "Record the actual asset licence",
-    "source": "Record the original source URL or production record",
-    "attribution": "Record required attribution"
+    "creator": "Arjun P Krishna",
+    "license": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://skfb.ly/oTNBE",
+    "attribution": "\"Joe | Realistic Human 3D Model\" (https://skfb.ly/oTNBE) by Arjun P Krishna is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
   },
   "review": null
 }

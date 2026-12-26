@@ -129,3 +129,15 @@
   - `node --test tests/*.test.mjs`: **9 passed** (covers `validatePlan` duration mismatch & blended-transition rejection, `clipAtTime` 0–3s `arm-check` -> 3–6s `finger-check` -> stop at `6.0s`, and `inspectRig` joint/morph detection).
   - `npm.cmd run build`: `60` modules built in `2.30s`.
 - **Browser Automation Limitation:** Chrome DevTools connection failed (`ENOENT: DevToolsActivePort`) because remote debugging was not enabled in Chrome (`chrome://inspect/#remote-debugging`), so live WebGL canvas rendering and interactive resize/WebGL-loss UI clicks remain to be checked interactively in the user's browser at `http://localhost:3000/translation?mode=text-to-sign`.
+
+## 2026-12-26 — Phase 6B Learning, Practice and Progress Integration
+
+- **Backend (`backend/app/api/routes/learning.py`, `progress.py`, `services/progress_service.py`):**
+  - `GET /api/v1/learning/resources` enforces strict separation between reviewed resources (`review_state` approved + non-empty `reviewed_by`) and unreviewed pilot review-workflow items.
+  - Protected `/api/v1/progress` endpoints store attempts, completed lessons, and preferences isolated strictly by verified Auth0 `user.sub` in git-ignored `data/processed/user_progress.json` (no camera footage retained).
+  - Tests: `pytest -v` ran **28** tests (`27` passed on initial run; `test_progress_requires_auth_and_isolates_accounts` failed due to missing `exp` in test fixture `AuthUser`); fixed `exp=9999999999` and re-ran `pytest tests/test_learning_and_progress.py -v` (**2/2 passed**).
+- **Frontend (`SignLearningPage.jsx`, `PracticeModePage.jsx`, `DashboardPage.jsx`, `ProfileSettingsPage.jsx`, `progressService.js`):**
+  - Removed all simulated `"correct"`/`"partial"`/`"try_again"` toggles, invented hand-position tips, and fake dashboard/mastery numbers.
+  - `node --test tests/*.test.mjs`: **11/11 passed** (includes `evaluatePracticeOutcome` neutral messaging and guest progress isolation/reset/clear tests).
+  - `npm.cmd run build`: `61` modules built in `2.93s`.
+- **Limitations:** No real ISL-fluent reviewed lessons exist yet (`reviewed_count: 0`), so the learner catalog displays its honest empty state while unreviewed pilot clips stay inside the separate **Local Review Workflow**. Live webcam capture and Auth0 end-to-end token flows require host camera permissions and matching Auth0 credentials in `backend/.env`.

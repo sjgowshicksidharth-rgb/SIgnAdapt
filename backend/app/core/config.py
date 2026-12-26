@@ -102,6 +102,15 @@ class Settings(BaseSettings):
         default="",
         validation_alias=AliasChoices("TTS_MODEL_PATH", "SIGNADAPT_TTS_MODEL_PATH"),
     )
+    progress_store_path: str = Field(
+        default=str(
+            Path(__file__).resolve().parents[3]
+            / "data"
+            / "processed"
+            / "user_progress.json"
+        ),
+        validation_alias=AliasChoices("PROGRESS_STORE_PATH", "SIGNADAPT_PROGRESS_STORE_PATH"),
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

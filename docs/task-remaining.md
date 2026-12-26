@@ -1,7 +1,7 @@
 # SignAdapt — Tasks Remaining
 
-**Last Updated:** 2026-12-16  
-**Current Phase:** Phase 6A 3D Avatar Viewer Complete; Pending ISL-Fluent 3D Motion Assets, Bilingual Review & Real Speech WER/CER Evaluation
+**Last Updated:** 2026-12-26  
+**Current Phase:** Phase 6B Learning, Practice & Progress Complete; Pending ISL-Fluent Review, Bilingual Review & Real Speech WER/CER Evaluation
 
 ---
 
@@ -52,7 +52,8 @@
 - [ ] M-08b — Language-specific WER/CER evaluation on real speech recordings
 - [x] M-09a — Phase 6A React 18 + Three.js 3D Avatar Viewer (`AvatarViewer.jsx`, `avatarPlayback.js`, `avatar_service.py`, `/api/v1/avatar/*`), separated `"Animation test — not ISL"` 6s sequence (`avatar-test.glb`), and `docs/avatar-motion-workflow.md`
 - [ ] M-09b — Authoring, retargeting, and ISL-fluent review of real 3D ISL signing clips in `backend/data/avatar_manifest.json` (`reviewed_phrase_count: 0`)
-- [ ] M-10 — Practice Mode & continuous sign/gloss sequence recognition (future phase)
+- [x] M-10a — Phase 6B Learning catalog separation (`/api/v1/learning/resources`), real Practice Mode recording/upload (`POST /api/v1/sign`), isolated per-user progress & preferences (`/api/v1/progress` + guest `localStorage`), real Dashboard totals, and accessible reduced-motion UI
+- [ ] M-10b — Continuous sign/gloss sequence recognition (future phase)
 
 ---
 

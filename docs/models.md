@@ -53,4 +53,5 @@
 
 | Asset | Path | Specs & License | Status |
 |---|---|---|---|
-| **Procedural Test Avatar** | `frontend/public/assets/avatar-test.glb` | `42` bones (`30` finger joints), `0` facial morph targets; clips `arm-check` (`3s`) & `finger-check` (`3s`); `CC0-1.0` | Used exclusively for `"Animation test — not ISL"`. Linguistically reviewed 3D ISL phrases = `0` |
+| **Procedural Test Avatar** *(Active Test Rig)* | `frontend/public/assets/avatar-test.glb` | `42` bones (`30` finger joints), `0` facial morph targets; clips `arm-check` (`3s`) & `finger-check` (`3s`); `CC0-1.0` | Used exclusively for `"Animation test — not ISL"`. Linguistically reviewed 3D ISL phrases = `0` |
+| **Joe \| Realistic Human 3D Model** *(Planned Avatar)* | Not yet bundled (`https://skfb.ly/oTNBE`) | By Arjun P Krishna · **CC BY 4.0** (`http://creativecommons.org/licenses/by/4.0/`) | Credits recorded; pending local GLB integration, rig inspection (`REQUIRED_RIG_NODES` + facial morphs), retargeting, and ISL-fluent review |

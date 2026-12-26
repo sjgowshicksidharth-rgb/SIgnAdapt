@@ -100,7 +100,11 @@ class LocalTTSAdapter:
         from transformers import AutoTokenizer, VitsModel
 
         tokenizer = AutoTokenizer.from_pretrained(str(lang_dir), local_files_only=True)
-        model = VitsModel.from_pretrained(str(lang_dir), local_files_only=True)
+        model = VitsModel.from_pretrained(
+            str(lang_dir),
+            local_files_only=True,
+            low_cpu_mem_usage=False,
+        )
         model.eval()
         self._loaded[lang] = (tokenizer, model)
         return tokenizer, model

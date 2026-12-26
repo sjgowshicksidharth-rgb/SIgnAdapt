@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth0 } from '@auth0/auth0-react';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
+import {
+  DEFAULT_PREFERENCES,
+  clearGuestProgress,
+  loadProgress,
+  resetProgress,
+  savePreferences,
+} from '../services/progressService';
 
 export default function ProfileSettingsPage() {
-  const { user, isAuthenticated } = useAuth0();
+  const { user, isAuthenticated, getAccessTokenSilently } = useAuth0();
+  const tokenGetter = isAuthenticated ? getAccessTokenSilently : null;
 
   const initialName = (isAuthenticated && (user?.name || user?.nickname)) || 'SignAdapt User';
   const initialEmail = (isAuthenticated && user?.email) || 'user@example.com';
@@ -27,12 +35,49 @@ export default function ProfileSettingsPage() {
 
   const avatarUrl = user?.picture || "https://lh3.googleusercontent.com/aida-public/AB6AXuBtt9MR225fHWfC4jUdHvj4Su3-uZM4_yz48ubNNbJgtRq9MC1zZYOnBFj0_tcumi6yjwvI6tKhENybMAUlZMNfCx9y6Kk9iMnvXfl6ZqI6LUV9EEuSPQbyuTfyzAwm0ax_iyAZqn5C_U-h-BWuhdA13cfFkpgLT0olOeTQWaknFiG4cpiy3hVHrVk32fR077pxHFzOHdLe1TOv5uR8OGwoRqT-NZnHqIwvvYf1eTY";
 
-  // Preferences toggles
-  const [preferences, setPreferences] = useState({
-    tts: true,
-    avatar: true,
-    notify: true
-  });
+  // Persisted preferences (backend for Auth0 user, isolated localStorage for guest)
+  const [preferences, setPreferences] = useState({ ...DEFAULT_PREFERENCES });
+  const [settingsStatus, setSettingsStatus] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    loadProgress({ isAuthenticated, getAccessTokenSilently: tokenGetter })
+      .then((data) => {
+        if (active && data?.preferences) {
+          setPreferences({ ...DEFAULT_PREFERENCES, ...data.preferences });
+        }
+      })
+      .catch(() => {
+        // Ignore offline errors during initial load
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, tokenGetter]);
+
+  const updatePreference = async (patch) => {
+    const next = { ...preferences, ...patch };
+    setPreferences(next);
+    try {
+      await savePreferences(next, { isAuthenticated, getAccessTokenSilently: tokenGetter });
+      setSettingsStatus('Preferences saved.');
+    } catch (err) {
+      setSettingsStatus(err?.message || 'Could not save preferences.');
+    }
+  };
+
+  const handleResetAccountProgress = async () => {
+    try {
+      if (isAuthenticated) {
+        await resetProgress({ isAuthenticated, getAccessTokenSilently: tokenGetter });
+      } else {
+        clearGuestProgress();
+      }
+      setSettingsStatus(isAuthenticated ? 'Account progress reset.' : 'Guest session progress cleared.');
+    } catch (err) {
+      setSettingsStatus(err?.message || 'Could not reset progress.');
+    }
+  };
 
   const handleSaveModal = (e) => {
     e.preventDefault();
@@ -133,8 +178,8 @@ export default function ProfileSettingsPage() {
               </div>
               <ToggleSwitch
                 ariaLabel="Enable Text-to-Speech"
-                checked={preferences.tts}
-                onChange={(val) => setPreferences((p) => ({ ...p, tts: val }))}
+                checked={preferences.tts_enabled}
+                onChange={(val) => updatePreference({ tts_enabled: val })}
               />
             </div>
 
@@ -146,17 +191,61 @@ export default function ProfileSettingsPage() {
                 </div>
                 <div className="flex flex-col">
                   <span className="font-label-md text-label-md text-on-surface font-semibold">
-                    Enable Sign Avatar
+                    Prefer Reviewed 3D Avatar
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Show 3D animated signs alongside text
+                    Use a reviewed 3D avatar when available; otherwise show human reference video
                   </span>
                 </div>
               </div>
               <ToggleSwitch
-                ariaLabel="Enable Sign Avatar"
-                checked={preferences.avatar}
-                onChange={(val) => setPreferences((p) => ({ ...p, avatar: val }))}
+                ariaLabel="Prefer Reviewed 3D Avatar"
+                checked={preferences.prefer_avatar}
+                onChange={(val) => updatePreference({ prefer_avatar: val })}
+              />
+            </div>
+
+            {/* Preference: Captions */}
+            <div className="flex items-center justify-between p-space-sm rounded-lg hover:bg-surface-container-low transition-colors">
+              <div className="flex items-center gap-space-md">
+                <div className="w-10 h-10 rounded-lg bg-surface-container-low flex items-center justify-center text-primary-container">
+                  <span className="material-symbols-outlined text-[22px]">closed_caption</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-label-md text-label-md text-on-surface font-semibold">
+                    Show Captions
+                  </span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">
+                    Display readable captions on learning videos
+                  </span>
+                </div>
+              </div>
+              <ToggleSwitch
+                ariaLabel="Show Captions"
+                checked={preferences.captions_enabled}
+                onChange={(val) => updatePreference({ captions_enabled: val })}
+              />
+            </div>
+
+            {/* Preference: Reduced Motion */}
+            <div className="flex items-center justify-between p-space-sm rounded-lg hover:bg-surface-container-low transition-colors">
+              <div className="flex items-center gap-space-md">
+                <div className="w-10 h-10 rounded-lg bg-surface-container-low flex items-center justify-center text-primary-container">
+                  <span className="material-symbols-outlined text-[22px]">motion_photos_off</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-label-md text-label-md text-on-surface font-semibold">
+                    Reduced Motion
+                  </span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">
+                    Minimize transitions in learning and practice views
+                  </span>
+                </div>
+              </div>
+              <ToggleSwitch
+                ariaLabel="Enable Reduced Motion"
+                checked={preferences.reduced_motion}
+                onChange={(val) => updatePreference({ reduced_motion: val })}
               />
             </div>
 
@@ -177,9 +266,22 @@ export default function ProfileSettingsPage() {
               </div>
               <ToggleSwitch
                 ariaLabel="Enable Notifications"
-                checked={preferences.notify}
-                onChange={(val) => setPreferences((p) => ({ ...p, notify: val }))}
+                checked={preferences.notifications_enabled}
+                onChange={(val) => updatePreference({ notifications_enabled: val })}
               />
+            </div>
+
+            <div className="pt-2 border-t border-surface-container/50 flex flex-wrap items-center justify-between gap-2">
+              <span role="status" aria-live="polite" className="text-body-sm text-on-surface-variant">
+                {settingsStatus || (isAuthenticated ? 'Stored on your account.' : 'Stored locally in guest session.')}
+              </span>
+              <button
+                type="button"
+                onClick={handleResetAccountProgress}
+                className="px-3 py-1.5 rounded-lg border border-error/40 text-error text-label-sm font-semibold hover:bg-error/10 transition-colors"
+              >
+                {isAuthenticated ? 'Reset Progress' : 'Clear Guest Data'}
+              </button>
             </div>
           </div>
         </div>
