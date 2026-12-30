@@ -92,11 +92,14 @@ export function clearGuestProgress(storage = typeof localStorage !== 'undefined'
 
 export async function loadProgress({ isAuthenticated, getAccessTokenSilently, storage } = {}) {
   if (isAuthenticated && getAccessTokenSilently) {
-    return apiRequest('/api/v1/progress', {
-      method: 'GET',
-      getAccessTokenSilently,
-      timeoutMs: 10000,
-    });
+    return apiRequest(
+      '/api/v1/progress',
+      {
+        method: 'GET',
+        timeoutMs: 10000,
+      },
+      getAccessTokenSilently
+    );
   }
   return summarizeGuestRecord(readGuestRaw(storage));
 }
@@ -106,12 +109,15 @@ export async function recordPracticeAttempt(
   { isAuthenticated, getAccessTokenSilently, storage } = {}
 ) {
   if (isAuthenticated && getAccessTokenSilently) {
-    return apiRequest('/api/v1/progress/attempt', {
-      method: 'POST',
-      body: attempt,
-      getAccessTokenSilently,
-      timeoutMs: 10000,
-    });
+    return apiRequest(
+      '/api/v1/progress/attempt',
+      {
+        method: 'POST',
+        body: JSON.stringify(attempt),
+        timeoutMs: 10000,
+      },
+      getAccessTokenSilently
+    );
   }
   const record = readGuestRaw(storage);
   const events = Array.isArray(record.events) ? [...record.events] : [];
@@ -138,12 +144,15 @@ export async function setLessonCompletion(
   { isAuthenticated, getAccessTokenSilently, storage } = {}
 ) {
   if (isAuthenticated && getAccessTokenSilently) {
-    return apiRequest('/api/v1/progress/lesson', {
-      method: 'POST',
-      body: { phrase_id, completed },
-      getAccessTokenSilently,
-      timeoutMs: 10000,
-    });
+    return apiRequest(
+      '/api/v1/progress/lesson',
+      {
+        method: 'POST',
+        body: JSON.stringify({ phrase_id, completed }),
+        timeoutMs: 10000,
+      },
+      getAccessTokenSilently
+    );
   }
   const record = readGuestRaw(storage);
   const set = new Set(Array.isArray(record.completed_lessons) ? record.completed_lessons : []);
@@ -164,12 +173,15 @@ export async function savePreferences(
 ) {
   const merged = { ...DEFAULT_PREFERENCES, ...(prefs || {}) };
   if (isAuthenticated && getAccessTokenSilently) {
-    return apiRequest('/api/v1/progress/preferences', {
-      method: 'PUT',
-      body: merged,
-      getAccessTokenSilently,
-      timeoutMs: 10000,
-    });
+    return apiRequest(
+      '/api/v1/progress/preferences',
+      {
+        method: 'PUT',
+        body: JSON.stringify(merged),
+        timeoutMs: 10000,
+      },
+      getAccessTokenSilently
+    );
   }
   const record = readGuestRaw(storage);
   const next = {
@@ -183,11 +195,14 @@ export async function savePreferences(
 
 export async function resetProgress({ isAuthenticated, getAccessTokenSilently, storage } = {}) {
   if (isAuthenticated && getAccessTokenSilently) {
-    return apiRequest('/api/v1/progress', {
-      method: 'DELETE',
-      getAccessTokenSilently,
-      timeoutMs: 10000,
-    });
+    return apiRequest(
+      '/api/v1/progress',
+      {
+        method: 'DELETE',
+        timeoutMs: 10000,
+      },
+      getAccessTokenSilently
+    );
   }
   const record = readGuestRaw(storage);
   const next = {

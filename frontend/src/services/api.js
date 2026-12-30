@@ -85,27 +85,50 @@ function buildAbortController(externalSignal, timeoutMs) {
 export async function fetchWithAuth(endpoint, options = {}, getAccessTokenSilently = null) {
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const tokenGetter = typeof getAccessTokenSilently === 'function'
+    ? getAccessTokenSilently
+    : options.getAccessTokenSilently;
+
+  let normalizedBody = options.body;
+  if (
+    normalizedBody !== undefined &&
+    normalizedBody !== null &&
+    !isFormData &&
+    typeof normalizedBody !== 'string' &&
+    !(typeof Blob !== 'undefined' && normalizedBody instanceof Blob) &&
+    !(typeof ArrayBuffer !== 'undefined' && normalizedBody instanceof ArrayBuffer) &&
+    !(typeof URLSearchParams !== 'undefined' && normalizedBody instanceof URLSearchParams)
+  ) {
+    normalizedBody = JSON.stringify(normalizedBody);
+  }
 
   const headers = new Headers(options.headers || {});
   if (isFormData) {
     // Browser must set multipart/form-data with its own boundary.
     headers.delete('Content-Type');
-  } else if (!headers.has('Content-Type') && options.body !== undefined) {
+  } else if (!headers.has('Content-Type') && normalizedBody !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
 
-  if (typeof getAccessTokenSilently === 'function' && isTrustedApiUrl(url)) {
+  if (typeof tokenGetter === 'function' && isTrustedApiUrl(url)) {
     try {
       const audience = import.meta.env?.VITE_AUTH0_AUDIENCE;
-      const token = await getAccessTokenSilently({
+      const token = await tokenGetter({
         authorizationParams: audience ? { audience } : undefined,
       });
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
     } catch (err) {
-      // Guest mode or unconfigured audience: continue without Authorization header.
-      console.debug('[SignAdapt API] Token omitted or silent acquisition skipped:', err.message);
+      console.warn('[SignAdapt API] Silent token acquisition failed:', err?.error || err?.message || err);
+      throw new ApiError(
+        'Your session needs to be refreshed to access protected data. Please log out and sign in again.',
+        {
+          status: 401,
+          code: err?.error || 'token_acquisition_failed',
+          details: err?.message || null,
+        }
+      );
     }
   }
 
@@ -114,10 +137,12 @@ export async function fetchWithAuth(endpoint, options = {}, getAccessTokenSilent
 
   const fetchOptions = {
     ...options,
+    body: normalizedBody,
     headers,
     signal: abortCtx.signal,
   };
   delete fetchOptions.timeoutMs;
+  delete fetchOptions.getAccessTokenSilently;
 
   try {
     return await fetch(url, fetchOptions);

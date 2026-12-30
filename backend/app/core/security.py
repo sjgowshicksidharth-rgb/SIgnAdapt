@@ -1,3 +1,4 @@
+import logging
 from typing import Any, Dict, List, Optional
 
 import jwt
@@ -6,6 +7,8 @@ from jwt import PyJWKClient, PyJWTError
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class AuthError(Exception):
@@ -80,6 +83,7 @@ class Auth0TokenVerifier:
         except jwt.InvalidAlgorithmError as exc:
             raise AuthError(401, "invalid_token_algorithm", "Access token algorithm is not allowed.") from exc
         except PyJWTError as exc:
+            logger.warning("JWT verification failed (%s): %s", type(exc).__name__, exc)
             raise AuthError(401, "invalid_token", "Access token verification failed.") from exc
         except Exception as exc:
             raise AuthError(503, "jwks_unavailable", "Unable to verify token signing key.") from exc

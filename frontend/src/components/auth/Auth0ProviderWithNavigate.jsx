@@ -15,17 +15,18 @@ export default function Auth0ProviderWithNavigate({ children }) {
   // Load configuration from Vite environment variables
   const domain = import.meta.env.VITE_AUTH0_DOMAIN || 'signadapt.us.auth0.com';
   const clientId = import.meta.env.VITE_AUTH0_CLIENT_ID || 'placeholder_client_id';
+  const audience = import.meta.env.VITE_AUTH0_AUDIENCE;
   const redirectUri = window.location.origin;
 
   const onRedirectCallback = (appState) => {
     navigate(appState?.returnTo || '/dashboard', { replace: true });
   };
 
-  // Base authorization parameters for interactive user login
-  // API audience is requested on-demand by API services via getAccessTokenSilently()
+  // Include configured API audience so Auth0 issues a refreshable API access token at login
   const authorizationParams = {
     redirect_uri: redirectUri,
-    scope: 'openid profile email'
+    scope: 'openid profile email',
+    ...(audience ? { audience } : {})
   };
 
   return (
